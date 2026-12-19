@@ -3,12 +3,16 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
 
+import '../game/mode.dart';
 import '../room/client.dart';
 import '../room/discovery.dart';
 import '../room/invite.dart';
 import '../room/server.dart';
 import '../room/view.dart';
+import 'background_music.dart';
 import 'design.dart';
 import 'home.dart';
 import 'invitation.dart';
@@ -22,12 +26,14 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WindowListener {
+  static const _presentation = MethodChannel('lantool/presentation');
   final _nickname = TextEditingController(
     text: '玩家${100 + Random().nextInt(900)}',
   );
   final _address = TextEditingController();
   final _discovery = RoomDiscovery();
+  final _music = BackgroundMusic();
   late final StreamSubscription<void> _discoveryEvents;
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _roomEvents;
@@ -35,6 +41,18 @@ class _AppShellState extends State<AppShell> {
   RoomClient? _client;
   bool _busy = false;
   bool _foreground = true;
+  bool _fullscreen = false;
+  bool _musicOn = true;
+  bool _wasInTable = false;
+  bool _changingDesktopFullscreen = false;
+  Future<void> _presenting = Future<void>.value();
+
+  bool get _inTable {
+    final client = _client;
+    return client != null &&
+        client.endReason == null &&
+        client.view.phase != TablePhase.lobby;
+  }
 
   bool get _mobile => Platform.isAndroid || Platform.isIOS;
   bool get _canScan => _mobile || Platform.isMacOS;
@@ -43,6 +61,7 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
+    if (!_mobile) windowManager.addListener(this);
     _discoveryEvents = _discovery.changes.listen((_) {
       if (mounted && _client == null) setState(() {});
     });
@@ -54,6 +73,8 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    if (!_mobile) windowManager.removeListener(this);
+    unawaited(_music.dispose());
     _nickname.dispose();
     _address.dispose();
     unawaited(_discoveryEvents.cancel());
@@ -78,6 +99,7 @@ class _AppShellState extends State<AppShell> {
     _server?.setHostPaused(!_foreground);
     if (_server == null) _client?.setForeground(_foreground);
     if (_foreground && _client == null) unawaited(_discovery.refresh());
+    _syncMusic();
   }
 
   Future<void> _perform(Future<void> Function() action) async {
@@ -97,9 +119,9 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  Future<void> _create() => _perform(() async {
+  Future<void> _create(GameMode mode) => _perform(() async {
     final nickname = cleanNickname(_nickname.text);
-    final server = await RoomServer.open(nickname);
+    final server = await RoomServer.open(nickname, mode: mode);
     try {
       final client = await RoomClient.connect(
         invite: server.loopback,
@@ -141,6 +163,7 @@ class _AppShellState extends State<AppShell> {
       final notice = client.takeNotice();
       if (notice != null) _showMessage(notice);
       _syncAdvertisement();
+      _syncPresentation();
       setState(() {});
     });
     _syncAdvertisement();
@@ -159,6 +182,7 @@ class _AppShellState extends State<AppShell> {
         roomId: server.roomId,
         port: server.port,
         nickname: client.view.seats[0]!.nickname,
+        mode: client.view.mode,
       );
     } else {
       _discovery.advertise();
@@ -229,10 +253,102 @@ class _AppShellState extends State<AppShell> {
     _server = null;
     _client = null;
     _syncAdvertisement();
+    _syncPresentation();
     await client?.close();
     await server?.close();
     unawaited(_discovery.refresh());
   });
+
+  void _syncMusic() {
+    _music.update(
+      _inTable && _foreground && _musicOn ? _client!.view.mode : null,
+    );
+  }
+
+  void _syncPresentation() {
+    final inTable = _inTable;
+    if (_wasInTable != inTable) {
+      _wasInTable = inTable;
+      if (_mobile) {
+        _fullscreen = inTable;
+        _presentMobile(inTable, _fullscreen);
+      } else if (!inTable && _fullscreen) {
+        unawaited(_setDesktopFullscreen(false));
+      }
+    }
+    _syncMusic();
+  }
+
+  void _presentMobile(bool landscape, bool fullscreen) {
+    _presenting = _presenting.then((_) async {
+      if (!mounted) return;
+      try {
+        await SystemChrome.setPreferredOrientations(
+          landscape
+              ? const [
+                  DeviceOrientation.landscapeLeft,
+                  DeviceOrientation.landscapeRight,
+                ]
+              : const [],
+        );
+        if (Platform.isAndroid) {
+          await _presentation.invokeMethod<void>('setFullscreen', fullscreen);
+        } else {
+          await SystemChrome.setEnabledSystemUIMode(
+            SystemUiMode.manual,
+            overlays: fullscreen ? const [] : SystemUiOverlay.values,
+          );
+        }
+      } on Exception catch (error) {
+        debugPrint('画面模式切换失败：$error');
+      }
+    });
+  }
+
+  Future<void> _setDesktopFullscreen(bool fullscreen) async {
+    if (_changingDesktopFullscreen) return;
+    _changingDesktopFullscreen = true;
+    try {
+      await windowManager.ensureInitialized();
+      await windowManager.setFullScreen(fullscreen);
+      _updateFullscreen(fullscreen);
+      if (fullscreen && !_inTable) {
+        await windowManager.setFullScreen(false);
+        _updateFullscreen(false);
+      }
+    } on Exception {
+      _showMessage('无法切换全屏。');
+    } finally {
+      _changingDesktopFullscreen = false;
+    }
+  }
+
+  void _updateFullscreen(bool value) {
+    if (mounted && value != _fullscreen) {
+      setState(() => _fullscreen = value);
+    }
+  }
+
+  @override
+  void onWindowEnterFullScreen() => _updateFullscreen(true);
+
+  @override
+  void onWindowLeaveFullScreen() => _updateFullscreen(false);
+
+  void _toggleFullscreen() {
+    final next = !_fullscreen;
+    if (_mobile) {
+      _updateFullscreen(next);
+      _presentMobile(true, next);
+    } else {
+      unawaited(_setDesktopFullscreen(next));
+    }
+  }
+
+  void _toggleMusic() {
+    setState(() => _musicOn = !_musicOn);
+    _syncMusic();
+  }
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -253,10 +369,11 @@ class _AppShellState extends State<AppShell> {
         body: SafeArea(
           child: Column(
             children: [
-              AppHeader(
-                connected: client?.connected,
-                onLeave: client == null || _busy ? null : _confirmLeave,
-              ),
+              if (!_inTable)
+                AppHeader(
+                  connected: client?.connected,
+                  onLeave: client == null || _busy ? null : _confirmLeave,
+                ),
               if (_busy) const LinearProgressIndicator(minHeight: 2),
               Expanded(child: _body(client)),
             ],
@@ -324,6 +441,12 @@ class _AppShellState extends State<AppShell> {
       onBid: client.bid,
       onPlay: client.play,
       onReset: client.resetRound,
+      onMahjong: client.mahjong,
+      onLeave: _busy ? null : _confirmLeave,
+      fullscreen: _fullscreen,
+      onToggleFullscreen: _toggleFullscreen,
+      musicOn: _musicOn,
+      onToggleMusic: _toggleMusic,
     );
   }
 }

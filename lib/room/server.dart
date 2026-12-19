@@ -3,6 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../game/fast.dart';
+import '../game/game_round.dart';
+import '../game/mahjong.dart';
+import '../game/mahjong_view.dart';
+import '../game/mode.dart';
 import '../game/round.dart';
 import 'invite.dart';
 import 'view.dart';
@@ -15,28 +20,33 @@ String _newCode(int length) => List.generate(
 ).join();
 
 class RoomServer {
-  RoomServer._(this._http, String nickname)
+  RoomServer._(this._http, String nickname, this.mode)
     : roomId = _newCode(8),
-      hostToken = _newCode(32) {
+      hostToken = _newCode(32),
+      _seats = List.filled(mode.seats, null) {
     _seats[0] = _Seat(nickname, hostToken)
       ..ready = true
       ..confirmed = true;
     _http.listen(_upgrade);
   }
 
-  static Future<RoomServer> open(String nickname) async {
+  static Future<RoomServer> open(
+    String nickname, {
+    GameMode mode = GameMode.landlord,
+  }) async {
     final cleanName = cleanNickname(nickname);
     final http = await HttpServer.bind(InternetAddress.anyIPv4, 0);
     http.idleTimeout = const Duration(seconds: 8);
-    return RoomServer._(http, cleanName);
+    return RoomServer._(http, cleanName, mode);
   }
 
   final HttpServer _http;
   final String roomId;
   final String hostToken;
-  final _seats = List<_Seat?>.filled(3, null);
+  final GameMode mode;
+  final List<_Seat?> _seats;
   final _connections = <_Connection>{};
-  LandlordRound? _game;
+  GameRound? _game;
   int _roundNumber = 0;
   int _turnVersion = 0;
   bool _hostPaused = false;
@@ -179,19 +189,27 @@ class RoomServer {
         seat.ready = ready;
       case 'start':
         if (!_viewFor(index).canStart) {
-          throw const RoomException('三位玩家都在线并准备好后才能开始。');
+          throw RoomException('${mode.seats} 位玩家都在线并准备好后才能开始。');
         }
-        _game = LandlordRound(firstBidder: _roundNumber % 3);
+        _game = switch (mode) {
+          GameMode.landlord => LandlordRound(firstBidder: _roundNumber % 3),
+          GameMode.fastThree ||
+          GameMode.fastFour => FastRound(seats: mode.seats),
+          GameMode.mahjongThree || GameMode.mahjongFour => MahjongRound(
+            seats: mode.seats,
+            dealer: _roundNumber % mode.seats,
+          ),
+        };
         _roundNumber++;
         _turnVersion++;
-      case 'bid' || 'play':
+      case 'bid' || 'play' || 'mahjong':
         _gameCommand(index, message);
       case 'reset':
         final game = _game;
         if (index != 0 ||
             game == null ||
             (game.phase != RoundPhase.finished &&
-                _seats.every((player) => player?.connection != null))) {
+                !_viewFor(index).missingRequiredPlayer)) {
           throw const RoomException('当前无法返回准备大厅。');
         }
         _game = null;
@@ -223,37 +241,58 @@ class RoomServer {
     if (game == null || game.phase == RoundPhase.finished) {
       throw const RoomException('当前没有进行中的牌局。');
     }
-    if (_hostPaused || _seats.any((seat) => seat?.connection == null)) {
-      throw const RoomException('牌局暂停，等所有玩家连接后继续。');
+    if (_viewFor(index).paused) {
+      throw const RoomException('牌局暂停，等玩家重新连接后继续。');
     }
     if (message['turnVersion'] != _turnVersion) {
       throw const RoomException('牌桌已更新，请重新操作。');
     }
-    if (message['type'] == 'bid') {
-      final value = message['value'];
-      if (value is! int) throw const FormatException();
-      game.bid(index, value);
-    } else {
-      final cards = message['cards'];
-      if (cards is! List ||
-          cards.length > 20 ||
-          cards.any((card) => card is! int)) {
-        throw const FormatException();
-      }
-      game.play(index, cards.cast<int>());
-      if (game.phase == RoundPhase.finished) {
-        final scores = game.scores;
-        for (var i = 0; i < _seats.length; i++) {
-          _seats[i]!.score += scores[i];
+    switch ((message['type'], game)) {
+      case ('bid', LandlordRound round):
+        final value = message['value'];
+        if (value is! int) throw const FormatException();
+        round.bid(index, value);
+        _turnVersion++;
+      case ('play', CardRound round):
+        final cards = message['cards'];
+        if (cards is! List ||
+            cards.length > 20 ||
+            cards.any((card) => card is! int)) {
+          throw const FormatException();
         }
+        round.play(index, cards.cast<int>());
+        _turnVersion++;
+      case ('mahjong', MahjongRound round):
+        final action = MahjongAction.values
+            .where((action) => action.name == message['action'])
+            .firstOrNull;
+        final value = message['value'];
+        if (action == null || (value != null && value is! int)) {
+          throw const FormatException();
+        }
+        final previous = round.actionVersion;
+        round.act(index, action, value as int?);
+        // All eligible players share a version while choosing suits or claims.
+        if (previous != round.actionVersion) _turnVersion++;
+      default:
+        throw const RoomException('这次操作与当前玩法不符。');
+    }
+    if (game.phase == RoundPhase.finished) {
+      final scores = game.scores;
+      for (var i = 0; i < _seats.length; i++) {
+        _seats[i]!.score += scores[i];
       }
     }
-    _turnVersion++;
   }
 
   RoomView _viewFor(int index) {
     final game = _game;
+    final cards = game is CardRound ? game : null;
+    final landlord = game is LandlordRound ? game : null;
+    final fast = game is FastRound ? game : null;
+    final mahjong = game is MahjongRound ? game : null;
     return RoomView(
+      mode: mode,
       roomId: roomId,
       localSeat: index,
       seats: [
@@ -276,22 +315,27 @@ class RoomServer {
       turnVersion: _turnVersion,
       hostPaused: _hostPaused,
       roundNumber: _roundNumber,
-      dealNumber: game?.dealNumber ?? 0,
+      dealNumber: landlord?.dealNumber ?? (game == null ? 0 : 1),
       turn: game?.turn,
-      landlord: game?.landlord,
-      highBid: game?.highBid ?? 0,
-      multiplier: game?.multiplier ?? 1,
-      lastPlayer: game?.lastPlayer,
-      lastCombination: game?.lastCombination,
-      winner: game?.winner,
-      spring: game?.spring ?? false,
+      landlord: landlord?.landlord,
+      highBid: landlord?.highBid ?? 0,
+      multiplier: landlord?.multiplier ?? 1,
+      lastPlayer: cards?.lastPlayer,
+      lastCombination: cards?.lastCombination,
+      winner: cards?.winner ?? mahjong?.finishedSeats.firstOrNull,
+      spring: landlord?.spring ?? false,
       hand: game?.hand(index) ?? [],
-      bottom: game?.landlord == null ? [] : game!.bottom,
-      lastCards: game?.lastCards ?? [],
-      trickPasses: game?.trickPasses ?? [],
-      bids: game?.bids ?? [null, null, null],
+      bottom: landlord?.landlord == null ? [] : landlord!.bottom,
+      lastCards: cards?.lastCards ?? [],
+      trickPasses: cards?.trickPasses ?? [],
+      bids: landlord?.bids,
       counts: [for (var i = 0; i < _seats.length; i++) game?.handCount(i) ?? 0],
-      roundScores: game?.scores ?? [0, 0, 0],
+      roundScores: game?.scores,
+      finishOrder: fast?.finishOrder ?? const [],
+      opening: fast?.opening ?? false,
+      winningTeam: fast?.winningTeam,
+      doubleShutout: fast?.doubleShutout ?? false,
+      mahjong: mahjong?.viewFor(index),
     );
   }
 

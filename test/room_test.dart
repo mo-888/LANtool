@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lantool/game/cards.dart';
+import 'package:lantool/game/fast.dart';
+import 'package:lantool/game/mahjong_view.dart';
+import 'package:lantool/game/mode.dart';
 import 'package:lantool/room/client.dart';
 import 'package:lantool/room/invite.dart';
 import 'package:lantool/room/server.dart';
@@ -173,7 +176,7 @@ void main() {
       raw.add(
         jsonEncode({
           'type': 'hello',
-          'v': 1,
+          'v': roomProtocolVersion,
           'roomId': server.loopback.roomId,
           'nickname': '来客',
         }),
@@ -217,7 +220,7 @@ void main() {
       raw.add(
         jsonEncode({
           'type': 'hello',
-          'v': 1,
+          'v': roomProtocolVersion,
           'roomId': server.loopback.roomId,
           'nickname': '来客',
         }),
@@ -253,4 +256,162 @@ void main() {
       expect(host.view.roundScores, [0, 0, 0]);
     },
   );
+  for (final mode in [GameMode.fastThree, GameMode.fastFour]) {
+    test(
+      '${mode.name} plays to settlement and preserves every seat on reset',
+      () async {
+        final (server, clients) = await _openPlayers(mode);
+        final host = clients.first;
+        await expectLater(
+          RoomClient.connect(invite: server.loopback, nickname: '额外来客'),
+          throwsA(isA<RoomException>()),
+        );
+        host.startRound();
+        await until(
+          () => clients.every((c) => c.view.phase == TablePhase.playing),
+        );
+        expect(
+          clients.expand((client) => client.view.hand).toSet(),
+          hasLength(mode.seats == 3 ? 48 : 52),
+        );
+        expect(clients.every((client) => client.view.opening), isTrue);
+        final guest = clients.last;
+        final hand = guest.view.hand;
+        guest.setForeground(false);
+        await until(() => host.view.paused);
+        guest.setForeground(true);
+        await until(() => guest.connected && !host.view.paused);
+        expect(guest.view.hand, hand);
+        for (var move = 0; move < 190 && host.view.active; move++) {
+          final client = clients[host.view.turn!];
+          final version = host.view.turnVersion;
+          await until(() => client.view.turnVersion == version);
+          client.play(
+            suggestFastPlay(
+              client.view.hand,
+              client.view.lastCombination,
+              opening: client.view.opening,
+            ),
+          );
+          await until(() => host.view.turnVersion > version);
+        }
+        await until(
+          () => clients.every((c) => c.view.phase == TablePhase.finished),
+        );
+        expect(host.view.roundScores.reduce((sum, value) => sum + value), 0);
+        expect(
+          host.view.seats.map((seat) => seat!.score),
+          host.view.roundScores,
+        );
+        expect(
+          clients.every(
+            (client) =>
+                client.view.finishOrder.join() == host.view.finishOrder.join(),
+          ),
+          isTrue,
+        );
+        host.resetRound();
+        await until(
+          () => clients.every((c) => c.view.phase == TablePhase.lobby),
+        );
+        expect(host.view.seats.every((seat) => seat != null), isTrue);
+        expect(host.view.canStart, isFalse);
+      },
+    );
+  }
+
+  for (final mode in [GameMode.mahjongThree, GameMode.mahjongFour]) {
+    test(
+      '${mode.name} accepts simultaneous choices and reconnects in the same hand',
+      () async {
+        final (_, clients) = await _openPlayers(mode);
+        final host = clients.first;
+        host.startRound();
+        await until(
+          () => clients.every(
+            (c) => c.view.mahjong?.stage == MahjongStage.selectSuit,
+          ),
+        );
+        expect(
+          clients.expand((client) => client.view.hand).toSet(),
+          hasLength(mode.seats * 13 + 1),
+        );
+        expect(clients.first.view.mahjong!.drawnTile, isNull);
+        for (final client in clients) {
+          final suits = TileSuit.values.toList()
+            ..sort(
+              (a, b) => client.view.hand
+                  .where((tile) => tileSuit(tile) == a)
+                  .length
+                  .compareTo(
+                    client.view.hand
+                        .where((tile) => tileSuit(tile) == b)
+                        .length,
+                  ),
+            );
+          client.mahjong(MahjongAction.selectSuit, suits.first.index);
+        }
+        await until(
+          () => clients.every(
+            (c) => c.view.mahjong?.stage == MahjongStage.discard,
+          ),
+        );
+        expect(
+          clients.every(
+            (client) =>
+                client.view.mahjong!.suits.every((suit) => suit != null),
+          ),
+          isTrue,
+        );
+        expect(
+          clients
+              .skip(1)
+              .every((client) => client.view.mahjong!.drawnTile == null),
+          isTrue,
+        );
+        final missing = host.view.mahjong!.suits[0];
+        final wrong = host.view.hand.firstWhere(
+          (tile) => tileSuit(tile) != missing,
+        );
+        final legal =
+            host.view.hand
+                .where((tile) => tileSuit(tile) == missing)
+                .firstOrNull ??
+            wrong;
+        final before = host.view.turnVersion;
+        host.mahjong(MahjongAction.discard, legal);
+        await until(() => host.view.turnVersion > before);
+        expect(host.view.hand, isNot(contains(legal)));
+        final guest = clients.last;
+        final hand = guest.view.hand;
+        guest.setForeground(false);
+        await until(() => host.view.paused);
+        guest.setForeground(true);
+        await until(() => guest.connected && !host.view.paused);
+        expect(guest.view.hand, hand);
+        expect(guest.view.mahjong!.claimTile, host.view.mahjong!.claimTile);
+      },
+    );
+  }
+}
+
+Future<(RoomServer, List<RoomClient>)> _openPlayers(GameMode mode) async {
+  final server = await RoomServer.open('房主', mode: mode);
+  addTearDown(server.close);
+  final clients = <RoomClient>[];
+  for (var seat = 0; seat < mode.seats; seat++) {
+    final client = await RoomClient.connect(
+      invite: server.loopback,
+      nickname: '玩家${seat + 1}',
+      seatToken: seat == 0 ? server.hostToken : null,
+    );
+    addTearDown(client.close);
+    expect(client.view.mode, mode);
+    expect(client.view.seats, hasLength(mode.seats));
+    expect(client.view.localSeat, seat);
+    clients.add(client);
+    if (seat > 0) client.setReady(true);
+  }
+  await until(() => clients.first.view.canStart);
+  return (server, clients);
 }

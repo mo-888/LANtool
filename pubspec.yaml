@@ -1,7 +1,7 @@
 name: lantool
 description: "Cross-platform LAN games and utilities."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.12.2
@@ -14,6 +14,8 @@ dependencies:
   bonsoir: 7.1.5
   mobile_scanner: 7.5.1
   qr_flutter: 4.1.0
+  audioplayers: 6.8.1
+  window_manager: 0.5.2
 
 dev_dependencies:
   flutter_test:
@@ -28,3 +30,4 @@ flutter:
         - asset: assets/fonts/Geist.ttf
   assets:
     - assets/fonts/Geist-OFL.txt
+    - assets/music/

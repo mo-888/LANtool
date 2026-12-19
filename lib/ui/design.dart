@@ -248,12 +248,14 @@ class CardFace extends StatelessWidget {
     this.card,
     required this.width,
     this.selected = false,
+    this.edgeIndex = false,
     this.onPressed,
   });
 
   final int? card;
   final double width;
   final bool selected;
+  final bool edgeIndex;
   final VoidCallback? onPressed;
 
   @override
@@ -304,19 +306,40 @@ class CardFace extends StatelessWidget {
               ] else ...[
                 Positioned(
                   top: width * .075,
-                  left: width * .115,
+                  left: width * .10,
                   child: Text(
-                    cardRankLabel(value),
+                    edgeIndex && joker
+                        ? (value == bigJoker ? '大' : '小')
+                        : cardRankLabel(value),
                     style: TextStyle(
                       color: color,
-                      fontSize: width * (joker ? .27 : .34),
+                      fontSize:
+                          width *
+                          (edgeIndex
+                              ? .29
+                              : joker
+                              ? .27
+                              : .34),
                       fontWeight: FontWeight.w800,
                       height: 1.15,
                     ),
                   ),
                 ),
+                if (edgeIndex)
+                  Positioned(
+                    left: width * .10,
+                    top: width * .41,
+                    child: Text(
+                      mark,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: width * .29,
+                        height: 1,
+                      ),
+                    ),
+                  ),
                 Align(
-                  alignment: const Alignment(0, .34),
+                  alignment: Alignment(0, edgeIndex ? .67 : .34),
                   child: Text(
                     mark,
                     style: TextStyle(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../game/mahjong_view.dart';
 import 'invite.dart';
 import 'view.dart';
 
@@ -55,6 +56,11 @@ class RoomClient {
       _send('bid', {'turnVersion': view.turnVersion, 'value': value});
   void play(List<int> cards) =>
       _send('play', {'turnVersion': view.turnVersion, 'cards': cards});
+  void mahjong(MahjongAction action, [int? value]) => _send('mahjong', {
+    'turnVersion': view.turnVersion,
+    'action': action.name,
+    'value': ?value,
+  });
   void resetRound() => _send('reset');
 
   void setForeground(bool foreground) {
@@ -178,10 +184,16 @@ class RoomClient {
     final next = RoomView.fromJson(message['view'] as Map<String, dynamic>);
     final roomId = _view?.roomId ?? invite.roomId;
     if ((roomId != null && roomId != next.roomId) ||
-        next.seats.length != 3 ||
+        next.seats.length != next.mode.seats ||
         next.localSeat < 0 ||
-        next.localSeat >= 3 ||
-        (_view != null && next.localSeat != _view!.localSeat)) {
+        next.localSeat >= next.seats.length ||
+        next.bids.length != next.seats.length ||
+        next.counts.length != next.seats.length ||
+        next.roundScores.length != next.seats.length ||
+        ((next.mahjong != null) !=
+            (next.mode.isMahjong && next.phase != TablePhase.lobby)) ||
+        (_view != null &&
+            (next.localSeat != _view!.localSeat || next.mode != _view!.mode))) {
       throw const FormatException();
     }
     return next;

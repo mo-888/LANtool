@@ -2,20 +2,28 @@ import 'dart:async';
 
 import 'package:bonsoir/bonsoir.dart';
 
+import '../game/mode.dart';
 import 'invite.dart';
 
 class NearbyRoom {
-  const NearbyRoom({required this.host, required this.invite});
+  const NearbyRoom({
+    required this.host,
+    required this.invite,
+    required this.mode,
+  });
   final String host;
   final RoomInvite invite;
+  final GameMode mode;
 
   static NearbyRoom? fromService(BonsoirService service) {
     final attributes = service.attributes;
     final id = attributes['id'];
     final host = attributes['host'];
+    final mode = GameMode.parse(attributes['game']);
     if (attributes['v'] != '$roomProtocolVersion' ||
         id == null ||
-        host == null) {
+        host == null ||
+        mode == null) {
       return null;
     }
     final ip =
@@ -24,6 +32,7 @@ class NearbyRoom {
     try {
       return NearbyRoom(
         host: cleanNickname(host),
+        mode: mode,
         invite: RoomInvite.parse('lantool://$ip:${service.port}/$id'),
       );
     } on FormatException {
@@ -134,7 +143,12 @@ class RoomDiscovery {
     _notify();
   }
 
-  void advertise({String? roomId, int? port, String? nickname}) {
+  void advertise({
+    String? roomId,
+    int? port,
+    String? nickname,
+    GameMode mode = GameMode.landlord,
+  }) {
     if (_closed || _wantedId == roomId) return;
     _wantedId = roomId;
     _publishing = _publishing.then((_) async {
@@ -156,6 +170,7 @@ class RoomDiscovery {
           'v': '$roomProtocolVersion',
           'id': roomId,
           'host': nickname!,
+          'game': mode.name,
           'ip4': ?ip,
         },
       );

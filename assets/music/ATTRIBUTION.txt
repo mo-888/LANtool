@@ -1,0 +1,16 @@
+LANtool 背景音乐
+
+斗地主：Marty Gots a Plan
+跑得快：Carefree
+川麻：Bossa Antigua
+
+以上曲目均由 Kevin MacLeod（incompetech.com）创作，按 Creative Commons
+Attribution 4.0 International（CC BY 4.0）授权使用。
+
+曲目原始页面：
+https://incompetech.com/music/royalty-free/index.html?keywords=Marty+Gots+a+Plan
+https://incompetech.com/music/royalty-free/index.html?keywords=Carefree
+https://incompetech.com/music/royalty-free/index.html?keywords=Bossa+Antigua
+
+授权条款：https://creativecommons.org/licenses/by/4.0/
+改动：为减小安装包体积，将原音频完整转码为 80 kb/s MP3。

@@ -1,4 +1,6 @@
 import '../game/cards.dart';
+import '../game/mahjong_view.dart';
+import '../game/mode.dart';
 
 enum TablePhase { lobby, bidding, playing, finished }
 
@@ -38,6 +40,7 @@ class RoomView {
     required this.phase,
     required this.turnVersion,
     required this.hostPaused,
+    this.mode = GameMode.landlord,
     this.roundNumber = 0,
     this.dealNumber = 0,
     this.turn,
@@ -48,21 +51,29 @@ class RoomView {
     this.lastCombination,
     this.winner,
     this.spring = false,
+    this.mahjong,
+    this.opening = false,
+    this.winningTeam,
+    this.doubleShutout = false,
     List<int> hand = const [],
     List<int> bottom = const [],
     List<int> lastCards = const [],
     List<int> trickPasses = const [],
-    List<int?> bids = const [null, null, null],
-    List<int> counts = const [0, 0, 0],
-    List<int> roundScores = const [0, 0, 0],
+    List<int> finishOrder = const [],
+    List<int?>? bids,
+    List<int>? counts,
+    List<int>? roundScores,
   }) : seats = List.unmodifiable(seats),
        hand = List.unmodifiable(hand),
        bottom = List.unmodifiable(bottom),
        lastCards = List.unmodifiable(lastCards),
        trickPasses = List.unmodifiable(trickPasses),
-       bids = List.unmodifiable(bids),
-       counts = List.unmodifiable(counts),
-       roundScores = List.unmodifiable(roundScores);
+       finishOrder = List.unmodifiable(finishOrder),
+       bids = List.unmodifiable(bids ?? List<int?>.filled(seats.length, null)),
+       counts = List.unmodifiable(counts ?? List<int>.filled(seats.length, 0)),
+       roundScores = List.unmodifiable(
+         roundScores ?? List<int>.filled(seats.length, 0),
+       );
 
   final String roomId;
   final int localSeat;
@@ -70,6 +81,7 @@ class RoomView {
   final TablePhase phase;
   final int turnVersion;
   final bool hostPaused;
+  final GameMode mode;
   final int roundNumber;
   final int dealNumber;
   final int? turn;
@@ -80,6 +92,11 @@ class RoomView {
   final Combination? lastCombination;
   final int? winner;
   final bool spring;
+  final MahjongView? mahjong;
+  final bool opening;
+  final int? winningTeam;
+  final bool doubleShutout;
+  final List<int> finishOrder;
   final List<int> hand;
   final List<int> bottom;
   final List<int> lastCards;
@@ -90,8 +107,15 @@ class RoomView {
 
   bool get isHost => localSeat == 0;
   bool get active => phase == TablePhase.bidding || phase == TablePhase.playing;
-  bool get paused =>
-      active && (hostPaused || seats.any((seat) => seat?.connected != true));
+  bool retired(int seat) =>
+      finishOrder.contains(seat) ||
+      (mahjong?.wins.any((win) => win.seat == seat) ?? false);
+  bool get missingRequiredPlayer => seats.asMap().entries.any(
+    (entry) =>
+        entry.value?.connected != true &&
+        (entry.key == 0 || !retired(entry.key)),
+  );
+  bool get paused => active && (hostPaused || missingRequiredPlayer);
   bool get myTurn => active && turn == localSeat && !paused;
   bool get canStart =>
       isHost &&
@@ -106,6 +130,7 @@ class RoomView {
     'phase': phase.name,
     'turnVersion': turnVersion,
     'hostPaused': hostPaused,
+    'mode': mode.name,
     'roundNumber': roundNumber,
     'dealNumber': dealNumber,
     'turn': turn,
@@ -115,8 +140,16 @@ class RoomView {
     'lastPlayer': lastPlayer,
     'lastKind': lastCombination?.kind.name,
     'lastRank': lastCombination?.rank,
+    'lastBodyLength': lastCombination?.bodyLength,
     'winner': winner,
     'spring': spring,
+    if (mahjong != null) 'mahjong': mahjong!.toJson(),
+    if (mode.isFast) ...{
+      'opening': opening,
+      'finishOrder': finishOrder,
+      'winningTeam': winningTeam,
+      'doubleShutout': doubleShutout,
+    },
     'hand': hand,
     'bottom': bottom,
     'lastCards': lastCards,
@@ -138,6 +171,7 @@ class RoomView {
       phase: TablePhase.values.byName(json['phase'] as String),
       turnVersion: json['turnVersion'] as int,
       hostPaused: json['hostPaused'] as bool,
+      mode: GameMode.parse(json['mode']) ?? (throw const FormatException()),
       roundNumber: json['roundNumber'] as int,
       dealNumber: json['dealNumber'] as int,
       turn: json['turn'] as int?,
@@ -150,11 +184,20 @@ class RoomView {
           ComboKind.values.byName(kind),
           json['lastRank'] as int,
           lastCards.length,
+          bodyLength: json['lastBodyLength'] as int,
         ),
         _ => null,
       },
       winner: json['winner'] as int?,
       spring: json['spring'] as bool,
+      mahjong: switch (json['mahjong']) {
+        final Map<String, dynamic> data => MahjongView.fromJson(data),
+        _ => null,
+      },
+      opening: json['opening'] as bool? ?? false,
+      finishOrder: (json['finishOrder'] as List?)?.cast<int>() ?? const [],
+      winningTeam: json['winningTeam'] as int?,
+      doubleShutout: json['doubleShutout'] as bool? ?? false,
       hand: (json['hand'] as List).cast<int>(),
       bottom: (json['bottom'] as List).cast<int>(),
       lastCards: lastCards,

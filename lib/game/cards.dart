@@ -4,11 +4,13 @@ enum ComboKind {
   triple('三张'),
   tripleSingle('三带一'),
   triplePair('三带对'),
+  tripleTwo('三带二'),
   straight('顺子'),
   pairRun('连对'),
   plane('飞机'),
   planeSingles('飞机带单'),
   planePairs('飞机带对'),
+  planeTwo('飞机带翅膀'),
   fourSingles('四带二'),
   fourPairs('四带两对'),
   bomb('炸弹'),
@@ -42,11 +44,12 @@ bool cardIsRed(int card) =>
     card == bigJoker || (card < smallJoker && card.isOdd);
 
 class Combination {
-  const Combination(this.kind, this.rank, this.size);
+  const Combination(this.kind, this.rank, this.size, {this.bodyLength = 1});
 
   final ComboKind kind;
   final int rank;
   final int size;
+  final int bodyLength;
 
   bool beats(Combination other) {
     if (other.kind == ComboKind.rocket) return false;
@@ -68,7 +71,7 @@ class Combination {
   }
 
   static Iterable<Combination> _combinations(List<int> cards) sync* {
-    final groups = _group(cards);
+    final groups = groupCardsByRank(cards);
     final ranks = groups.keys.toList();
     final sizes = [for (final rank in ranks) groups[rank]!.length];
     final size = cards.length;
@@ -137,7 +140,7 @@ class Combination {
   }
 }
 
-Map<int, List<int>> _group(Iterable<int> cards) {
+Map<int, List<int>> groupCardsByRank(Iterable<int> cards) {
   final sorted = cards.toList()..sort();
   final groups = <int, List<int>>{};
   for (final card in sorted) {
@@ -148,7 +151,7 @@ Map<int, List<int>> _group(Iterable<int> cards) {
 
 List<int> suggestPlay(List<int> hand, Combination? against) {
   if (hand.isEmpty) return [];
-  final groups = _group(hand);
+  final groups = groupCardsByRank(hand);
   if (against == null) {
     if (Combination.identify(hand) != null) return [...hand];
     // Keep bombs intact when there is an ordinary lead available.
@@ -170,11 +173,13 @@ List<int> suggestPlay(List<int> hand, Combination? against) {
     ComboKind.triple => (3, 1, 0, 0),
     ComboKind.tripleSingle => (3, 1, 1, 0),
     ComboKind.triplePair => (3, 1, 0, 1),
+    ComboKind.tripleTwo => (3, 1, 2, 0),
     ComboKind.straight => (1, against.size, 0, 0),
     ComboKind.pairRun => (2, against.size ~/ 2, 0, 0),
     ComboKind.plane => (3, against.size ~/ 3, 0, 0),
     ComboKind.planeSingles => (3, against.size ~/ 4, against.size ~/ 4, 0),
     ComboKind.planePairs => (3, against.size ~/ 5, 0, against.size ~/ 5),
+    ComboKind.planeTwo => (3, against.bodyLength, against.bodyLength * 2, 0),
     ComboKind.fourSingles => (4, 1, 2, 0),
     ComboKind.fourPairs => (4, 1, 0, 2),
     ComboKind.bomb => (4, 1, 0, 0),

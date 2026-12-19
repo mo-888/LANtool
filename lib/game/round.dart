@@ -1,15 +1,11 @@
 import 'dart:math';
 
 import 'cards.dart';
+import 'game_round.dart';
 
-enum RoundPhase { bidding, playing, finished }
+export 'game_round.dart' show GameRuleException, RoundPhase;
 
-class GameRuleException implements Exception {
-  const GameRuleException(this.message);
-  final String message;
-}
-
-class LandlordRound {
+class LandlordRound implements CardRound {
   LandlordRound({required int firstBidder, List<int> Function()? deckForDeal})
     : _deckForDeal = deckForDeal ?? _shuffledDeck {
     _deal(firstBidder);
@@ -38,22 +34,32 @@ class LandlordRound {
   List<int> _lastCards = const [];
   final _trickPasses = <int>[];
 
+  @override
   RoundPhase get phase => _phase;
+  @override
   int get turn => _turn;
   int get dealNumber => _dealNumber;
   int? get landlord => _landlord;
   int get highBid => _highBid;
   int get multiplier => _multiplier;
+  @override
   int? get winner => _winner;
   bool get spring => _spring;
+  @override
   int? get lastPlayer => _lastPlayer;
+  @override
   Combination? get lastCombination => _lastCombination;
+  @override
   List<int> get lastCards => List.unmodifiable(_lastCards);
   List<int> get bottom => List.unmodifiable(_bottom);
   List<int?> get bids => List.unmodifiable(_bids);
+  @override
   List<int> get scores => List.unmodifiable(_scores);
+  @override
   List<int> get trickPasses => List.unmodifiable(_trickPasses);
+  @override
   List<int> hand(int seat) => List.unmodifiable(_hands[seat]);
+  @override
   int handCount(int seat) => _hands[seat].length;
 
   static List<int> _shuffledDeck() =>
@@ -108,6 +114,7 @@ class LandlordRound {
     }
   }
 
+  @override
   void play(int seat, List<int> cards) {
     if (_phase != RoundPhase.playing || seat != _turn) {
       throw const GameRuleException('还没轮到你出牌。');

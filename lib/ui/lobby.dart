@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../game/mode.dart';
 import '../room/view.dart';
 import 'design.dart';
+import 'rules.dart';
 
 class LobbyPage extends StatelessWidget {
   const LobbyPage({
@@ -37,9 +39,12 @@ class LobbyPage extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 7,
                 children: [
-                  const Text(
-                    '准备大厅',
-                    style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
+                  Text(
+                    view.mode.label,
+                    style: const TextStyle(
+                      fontSize: 27,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   StatusPill(label: '房间 ${view.roomId}', color: lime),
                 ],
@@ -53,7 +58,7 @@ class LobbyPage extends StatelessWidget {
                       '玩家座位',
                       icon: Icons.groups_outlined,
                       trailing: Text(
-                        '${view.seats.whereType<SeatView>().length} / 3',
+                        '${view.seats.whereType<SeatView>().length} / ${view.seats.length}',
                         style: const TextStyle(color: muted),
                       ),
                     ),
@@ -64,6 +69,9 @@ class LobbyPage extends StatelessWidget {
                         seat: view.seats[i],
                         index: i,
                         local: i == view.localSeat,
+                        team: view.mode == GameMode.fastFour
+                            ? fastTeamName(i)
+                            : null,
                       ),
                     ],
                     const SizedBox(height: 19),
@@ -73,7 +81,9 @@ class LobbyPage extends StatelessWidget {
                           : view.hostPaused
                           ? '请等待房主回到应用。'
                           : view.isHost
-                          ? (view.canStart ? '玩家已就绪，可以发牌。' : '三位玩家都准备好后即可开始。')
+                          ? (view.canStart
+                                ? '玩家已就绪，可以发牌。'
+                                : '${view.seats.length} 位玩家都准备好后即可开始。')
                           : (ready ? '已准备，等待房主开始。' : '入座成功，准备好就可以开始。'),
                       style: const TextStyle(color: muted, fontSize: 14),
                     ),
@@ -88,7 +98,7 @@ class LobbyPage extends StatelessWidget {
                                 ? onStart
                                 : null,
                             icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('开始发牌'),
+                            label: Text(view.mode.isMahjong ? '开始摸牌' : '开始发牌'),
                           ),
                           OutlinedButton.icon(
                             onPressed: onInvite,
@@ -103,6 +113,14 @@ class LobbyPage extends StatelessWidget {
                             ),
                             label: Text(ready ? '取消准备' : '准备'),
                           ),
+                        TextButton.icon(
+                          onPressed: () => showRules(context, view.mode),
+                          icon: const Icon(
+                            Icons.help_outline_rounded,
+                            size: 19,
+                          ),
+                          label: const Text('规则'),
+                        ),
                       ],
                     ),
                   ],
@@ -121,10 +139,12 @@ class _LobbySeat extends StatelessWidget {
     required this.seat,
     required this.index,
     required this.local,
+    this.team,
   });
   final SeatView? seat;
   final int index;
   final bool local;
+  final String? team;
 
   @override
   Widget build(BuildContext context) {
@@ -165,6 +185,13 @@ class _LobbySeat extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
+          if (team != null) ...[
+            Text(
+              team!,
+              style: TextStyle(color: index.isEven ? lime : gold, fontSize: 12),
+            ),
+            const SizedBox(width: 6),
+          ],
           if (index == 0) ...[
             const Text('房主', style: TextStyle(color: muted, fontSize: 12)),
             const SizedBox(width: 6),
