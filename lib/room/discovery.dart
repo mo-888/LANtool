@@ -13,7 +13,7 @@ class NearbyRoom {
   });
   final String host;
   final RoomInvite invite;
-  final GameMode mode;
+  final GameMode? mode;
 
   static NearbyRoom? fromService(BonsoirService service) {
     final attributes = service.attributes;
@@ -22,8 +22,7 @@ class NearbyRoom {
     final mode = GameMode.parse(attributes['game']);
     if (attributes['v'] != '$roomProtocolVersion' ||
         id == null ||
-        host == null ||
-        mode == null) {
+        host == null) {
       return null;
     }
     final ip =
@@ -147,7 +146,7 @@ class RoomDiscovery {
     String? roomId,
     int? port,
     String? nickname,
-    GameMode mode = GameMode.landlord,
+    GameMode? mode,
   }) {
     if (_closed || _wantedId == roomId) return;
     _wantedId = roomId;
@@ -170,7 +169,7 @@ class RoomDiscovery {
           'v': '$roomProtocolVersion',
           'id': roomId,
           'host': nickname!,
-          'game': mode.name,
+          if (mode != null) 'game': mode.name,
           'ip4': ?ip,
         },
       );

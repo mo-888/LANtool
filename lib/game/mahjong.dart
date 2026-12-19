@@ -5,40 +5,116 @@ import 'game_round.dart';
 import 'mahjong_view.dart';
 
 /// Returns the base value of a legal Sichuan hand, or zero if it cannot win.
-int mahjongHuPoints(List<int> tiles, List<int> meldKinds, TileSuit missing) {
+int mahjongHuPoints(
+  List<int> tiles,
+  List<int> meldKinds,
+  TileSuit missing, {
+  Iterable<int> gangKinds = const [],
+  int bonusFan = 0,
+}) {
   if (tiles.length != 14 - meldKinds.length * 3) return 0;
   final kinds = tiles.map(tileKind).toList();
-  if ([...kinds, ...meldKinds].any((kind) => kind ~/ 9 == missing.index)) {
+  final all = [...kinds, ...meldKinds];
+  if (all.any((kind) => kind < 0 || kind >= 27 || kind ~/ 9 == missing.index)) {
     return 0;
   }
   final counts = List.filled(27, 0);
   for (final kind in kinds) {
     counts[kind]++;
   }
-  final sevenPairs = meldKinds.isEmpty && counts.every((count) => count.isEven);
-  var ordinary = false;
-  var allPungs = false;
-  for (var pair = 0; pair < counts.length; pair++) {
-    if (counts[pair] < 2) continue;
-    counts[pair] -= 2;
-    ordinary = ordinary || _allSets(counts);
-    allPungs = allPungs || counts.every((count) => count % 3 == 0);
-    counts[pair] += 2;
-    if (allPungs) break;
+  final shape = _shape(counts, meldKinds.length);
+  if (!shape.legal) return 0;
+  for (final kind in meldKinds) {
+    counts[kind] += 3;
   }
-  if (!ordinary && !sevenPairs) return 0;
-  final pure =
-      {
-        ...kinds.map((kind) => kind ~/ 9),
-        ...meldKinds.map((kind) => kind ~/ 9),
-      }.length ==
-      1;
-  final shape = sevenPairs
-      ? 4
-      : allPungs
-      ? 2
-      : 1;
-  return shape * (pure ? 4 : 1);
+  for (final kind in gangKinds) {
+    counts[kind]++;
+  }
+  if (counts.any((n) => n > 4)) return 0;
+  final pure = all.every((kind) => kind ~/ 9 == all.first ~/ 9);
+  final fan =
+      (shape.sevenPairs
+          ? 2
+          : shape.pungPair != null
+          ? 1
+          : 0) +
+      (pure ? 2 : 0) +
+      counts.where((n) => n == 4).length +
+      bonusFan;
+  return 1 << min(4, fan);
+}
+
+({bool legal, bool sevenPairs, int? pungPair}) _shape(
+  List<int> counts,
+  int meldCount,
+) {
+  final sevenPairs = meldCount == 0 && counts.every((n) => n.isEven);
+  var ordinary = false;
+  int? pungPair;
+  for (var i = 0; i < counts.length; i++) {
+    if (counts[i] < 2) continue;
+    counts[i] -= 2;
+    ordinary = ordinary || _allSets(counts);
+    if (counts.every((n) => n % 3 == 0)) pungPair = i;
+    counts[i] += 2;
+  }
+  return (
+    legal: ordinary || sevenPairs,
+    sevenPairs: sevenPairs,
+    pungPair: pungPair,
+  );
+}
+
+/// Guangdong win value per payer. A robbed tile can complete a pair for four concealed pungs.
+int guangdongHuPoints(
+  List<int> tiles,
+  List<MahjongMeld> melds, {
+  bool heavenly = false,
+  int? robbedTile,
+}) {
+  if (tiles.length != 14 - melds.length * 3) return 0;
+  final counts = List.filled(34, 0);
+  for (final tile in tiles) {
+    if (tile < 0 || tile >= 136) return 0;
+    counts[tileKind(tile)]++;
+  }
+  final all = [...counts];
+  for (final meld in melds) {
+    final kind = meld.kind;
+    if (kind == null || kind < 0 || kind >= all.length) return 0;
+    all[kind] += meld.type == MeldType.peng ? 3 : 4;
+  }
+  if (all.any((n) => n > 4)) return 0;
+  const orphans = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33];
+  if (melds.isEmpty &&
+      orphans.every((kind) => counts[kind] > 0) &&
+      orphans.any((kind) => counts[kind] == 2)) {
+    return 4;
+  }
+  final shape = _shape(counts, melds.length);
+  if (!shape.legal) return 0;
+  final suits = {
+    for (var k = 0; k < 34; k++)
+      if (all[k] > 0) k ~/ 9,
+  };
+  final concealedPungs =
+      shape.pungPair != null &&
+      melds.every((m) => m.type == MeldType.hiddenGang) &&
+      (robbedTile == null || tileKind(robbedTile) == shape.pungPair);
+  final fourGangs =
+      melds.length == 4 && melds.every((m) => m.type != MeldType.peng);
+  final winds = all.sublist(27, 31);
+  final windPungs = winds.where((n) => n >= 3).length;
+  final big =
+      heavenly ||
+      suits.length == 1 ||
+      shape.sevenPairs ||
+      concealedPungs ||
+      fourGangs ||
+      all.sublist(31).every((n) => n >= 3) ||
+      windPungs == 4 ||
+      (windPungs == 3 && winds.contains(2));
+  return big ? 4 : 2;
 }
 
 bool _allSets(List<int> counts) {
@@ -50,7 +126,9 @@ bool _allSets(List<int> counts) {
     counts[i] += 3;
     if (complete) return true;
   }
-  if (i % 9 > 6 || counts[i + 1] == 0 || counts[i + 2] == 0) return false;
+  if (i >= 27 || i % 9 > 6 || counts[i + 1] == 0 || counts[i + 2] == 0) {
+    return false;
+  }
   for (var j = i; j <= i + 2; j++) {
     counts[j]--;
   }
@@ -62,17 +140,34 @@ bool _allSets(List<int> counts) {
 }
 
 class MahjongRound implements GameRound {
-  MahjongRound({required this.seats, required int dealer, List<int>? deck})
-    : _turn = dealer {
-    if ((seats != 3 && seats != 4) || dealer < 0 || dealer >= seats) {
+  MahjongRound({
+    required this.seats,
+    int? dealer,
+    List<int>? deck,
+    this.guangdong = false,
+    this.firstSelfDraw = false,
+    bool exchange = false,
+  }) {
+    if ((seats != 3 && seats != 4) ||
+        (guangdong && seats != 4) ||
+        (dealer != null && (dealer < 0 || dealer >= seats))) {
       throw ArgumentError('Invalid Mahjong seating.');
     }
+    final random = Random.secure();
+    _turn = dealer ?? random.nextInt(seats);
+    _nextDealer = _turn;
+    _stage = guangdong
+        ? MahjongStage.discard
+        : exchange
+        ? MahjongStage.exchange
+        : MahjongStage.selectSuit;
+    final size = guangdong ? 136 : 108;
     final shuffled =
-        deck ?? (List.generate(108, (tile) => tile)..shuffle(Random.secure()));
-    if (shuffled.length != 108 ||
-        shuffled.toSet().length != 108 ||
-        shuffled.any((tile) => tile < 0 || tile >= 108)) {
-      throw ArgumentError('A Mahjong deal needs 108 different tiles.');
+        deck ?? (List.generate(size, (tile) => tile)..shuffle(random));
+    if (shuffled.length != size ||
+        shuffled.toSet().length != size ||
+        shuffled.any((tile) => tile < 0 || tile >= size)) {
+      throw ArgumentError('A Mahjong deal needs $size different tiles.');
     }
     _hands = [
       for (var seat = 0; seat < seats; seat++)
@@ -80,8 +175,8 @@ class MahjongRound implements GameRound {
     ];
     _wall = Queue.of(shuffled.skip(seats * 13));
     _drawnTile = _wall.removeFirst();
-    _hands[dealer].add(_drawnTile!);
-    _hands[dealer].sort();
+    _hands[_turn].add(_drawnTile!);
+    _hands[_turn].sort();
     _suits = List.filled(seats, null);
     _rivers = List.generate(seats, (_) => []);
     _melds = List.generate(seats, (_) => []);
@@ -89,6 +184,16 @@ class MahjongRound implements GameRound {
   }
 
   final int seats;
+  final bool guangdong;
+  final bool firstSelfDraw;
+  final _exchanges = <int, List<int>>{};
+  late int _nextDealer;
+  int get nextDealer => _nextDealer;
+  String? _effect;
+  String? get effect => _effect;
+  bool _opening = true;
+  bool _afterGang = false;
+  int? _openGangPayer;
   late final List<List<int>> _hands;
   late final Queue<int> _wall;
   late final List<TileSuit?> _suits;
@@ -99,8 +204,8 @@ class MahjongRound implements GameRound {
   final _retired = <int>{};
   final _gangPayments = <(int, int, int)>[];
   RoundPhase _phase = RoundPhase.playing;
-  MahjongStage _stage = MahjongStage.selectSuit;
-  int _turn;
+  late MahjongStage _stage;
+  late int _turn;
   int _actionVersion = 0;
   int? _drawnTile;
   int? _lastDiscard;
@@ -125,6 +230,8 @@ class MahjongRound implements GameRound {
 
   MahjongView viewFor(int seat) => MahjongView(
     stage: _stage,
+    guangdong: guangdong,
+    exchangedSeats: List.unmodifiable(_exchanges.keys),
     wallCount: _wall.length,
     suits: [
       for (var i = 0; i < seats; i++)
@@ -159,6 +266,8 @@ class MahjongRound implements GameRound {
   Set<MahjongAction> _actionsFor(int seat) {
     if (_phase == RoundPhase.finished || _retired.contains(seat)) return {};
     switch (_stage) {
+      case MahjongStage.exchange:
+        return _exchanges.containsKey(seat) ? {} : {MahjongAction.exchange};
       case MahjongStage.selectSuit:
         return _suits[seat] == null ? {MahjongAction.selectSuit} : {};
       case MahjongStage.claim:
@@ -181,34 +290,56 @@ class MahjongRound implements GameRound {
         _stage != MahjongStage.discard ||
         _turn != seat ||
         _drawnTile == null ||
-        _wall.isEmpty ||
-        _hasMissingSuit(seat)) {
+        _wall.isEmpty) {
       return [];
     }
     final kinds = _hands[seat].map(tileKind).toSet();
     return [
       for (final kind in kinds)
-        if (_matches(seat, kind).length == 4 ||
-            _melds[seat].any(
-              (meld) => meld.type == MeldType.peng && meld.kind == kind,
-            ))
+        if (!_isMissing(seat, kind * 4) &&
+            (_matches(seat, kind).length == 4 ||
+                _melds[seat].any(
+                  (meld) =>
+                      meld.type == MeldType.peng &&
+                      meld.kind == kind &&
+                      tileKind(_drawnTile!) == kind,
+                )))
           kind,
     ];
   }
 
+  bool _isMissing(int seat, int tile) =>
+      !guangdong && _suits[seat] == tileSuit(tile);
   bool _hasMissingSuit(int seat) =>
-      _hands[seat].any((tile) => tileSuit(tile) == _suits[seat]);
+      _hands[seat].any((tile) => _isMissing(seat, tile));
 
   List<int> _matches(int seat, int kind) =>
       _hands[seat].where((tile) => tileKind(tile) == kind).toList();
 
-  int _huPoints(int seat, [int? tile]) => mahjongHuPoints(
-    [..._hands[seat], ?tile],
-    _melds[seat].map((meld) => meld.kind!).toList(),
-    _suits[seat]!,
-  );
+  int _huPoints(int seat, [int? tile, int bonus = 0]) {
+    final hand = [..._hands[seat], ?tile];
+    final melds = _melds[seat];
+    if (guangdong) {
+      return guangdongHuPoints(
+        hand,
+        melds,
+        heavenly: _opening && tile == null,
+        robbedTile: tile,
+      );
+    }
+    return mahjongHuPoints(
+      hand,
+      melds.map((m) => m.kind!).toList(),
+      _suits[seat]!,
+      gangKinds: melds
+          .where((m) => m.type != MeldType.peng)
+          .map((m) => m.kind!),
+      bonusFan: bonus,
+    );
+  }
 
-  void act(int seat, MahjongAction action, int? value) {
+  void act(int seat, MahjongAction action, int? value, {List<int>? tiles}) {
+    if (seat < 0 || seat >= seats) throw const GameRuleException('座位无效。');
     if (!_actionsFor(seat).contains(action)) {
       throw const GameRuleException('当前不能进行这个操作。');
     }
@@ -218,6 +349,29 @@ class MahjongRound implements GameRound {
       return;
     }
     switch (action) {
+      case MahjongAction.exchange:
+        if (tiles == null ||
+            tiles.length != 3 ||
+            tiles.toSet().length != 3 ||
+            !tiles.every(_hands[seat].contains) ||
+            tiles.map(tileSuit).toSet().length != 1) {
+          throw const GameRuleException('请选择手中同一花色的三张牌。');
+        }
+        _exchanges[seat] = List.of(tiles);
+        if (_exchanges.length == seats) {
+          final offset = 1 + Random.secure().nextInt(seats - 1);
+          for (var i = 0; i < seats; i++) {
+            final incoming = _exchanges[(i - offset) % seats]!;
+            _hands[i].removeWhere(_exchanges[i]!.contains);
+            _hands[i].addAll(incoming);
+            _hands[i].sort();
+            if (i == _turn && _exchanges[i]!.contains(_drawnTile)) {
+              _drawnTile = incoming.last;
+            }
+          }
+          _stage = MahjongStage.selectSuit;
+          _actionVersion++;
+        }
       case MahjongAction.selectSuit:
         if (value == null || value < 0 || value >= TileSuit.values.length) {
           throw const GameRuleException('请选择要定缺的花色。');
@@ -233,6 +387,8 @@ class MahjongRound implements GameRound {
         if (_hasMissingSuit(seat) && tileSuit(value) != _suits[seat]) {
           throw const GameRuleException('请先打完定缺的花色。');
         }
+        _effect = 'discard';
+        _opening = false;
         _hands[seat].remove(value);
         _rivers[seat].add(value);
         _lastDiscard = value;
@@ -242,8 +398,10 @@ class MahjongRound implements GameRound {
         if (value == null || !_gangTiles(seat).contains(value)) {
           throw const GameRuleException('请选择一组可以杠的牌。');
         }
+        _opening = false;
         final match = _matches(seat, value);
         if (match.length == 4) {
+          _effect = 'gang';
           _hands[seat].removeWhere(match.contains);
           _melds[seat].add(MahjongMeld(MeldType.hiddenGang, value));
           for (final payer in _live.where((other) => other != seat)) {
@@ -254,7 +412,7 @@ class MahjongRound implements GameRound {
           _offerClaim(seat, match.single, addedGang: true);
         }
       case MahjongAction.hu:
-        _recordWin(seat, _drawnTile!, null);
+        _recordWin(seat, _drawnTile!, null, bonus: _afterGang ? 1 : 0);
         _advanceAfterWin(seat);
       case MahjongAction.peng || MahjongAction.pass:
         throw const GameRuleException('当前没有可响应的出牌。');
@@ -265,10 +423,13 @@ class MahjongRound implements GameRound {
     final kind = tileKind(tile);
     final options = <int, Set<MahjongAction>>{};
     for (final seat in _live.where((seat) => seat != from)) {
-      if (_suits[seat] == tileSuit(tile) || _hasMissingSuit(seat)) continue;
+      if (_isMissing(seat, tile)) continue;
       final matches = _matches(seat, kind).length;
       final choices = {
-        if (seats == 4 && _huPoints(seat, tile) > 0) MahjongAction.hu,
+        if (seats == 4 &&
+            (!guangdong || addedGang) &&
+            _huPoints(seat, tile) > 0)
+          MahjongAction.hu,
         if (!addedGang && _wall.isNotEmpty && matches == 3) MahjongAction.gang,
         if (!addedGang && matches >= 2) MahjongAction.peng,
       };
@@ -300,10 +461,20 @@ class MahjongRound implements GameRound {
         _lastDiscard = claim.tile;
         _lastDiscardSeat = claim.from;
       }
-      for (final seat in winners) {
-        _recordWin(seat, claim.tile, claim.from);
+      if (_wins.isEmpty) {
+        _nextDealer = !guangdong && winners.length > 1
+            ? claim.from
+            : winners.first;
       }
-      _advanceAfterWin(winners.last);
+      for (final seat in guangdong ? winners.take(1) : winners) {
+        _recordWin(
+          seat,
+          claim.tile,
+          claim.from,
+          bonus: (claim.addedGang || _afterGang) ? 1 : 0,
+        );
+      }
+      _advanceAfterWin(claim.from);
       return;
     }
     final kind = tileKind(claim.tile);
@@ -312,6 +483,7 @@ class MahjongRound implements GameRound {
       final index = melds.indexWhere(
         (meld) => meld.type == MeldType.peng && meld.kind == kind,
       );
+      _effect = 'gang';
       melds[index] = MahjongMeld(MeldType.addedGang, kind);
       _hands[claim.from].remove(claim.tile);
       for (final payer in _live.where((seat) => seat != claim.from)) {
@@ -335,10 +507,13 @@ class MahjongRound implements GameRound {
     _melds[claimant].add(
       MahjongMeld(gang ? MeldType.openGang : MeldType.peng, kind),
     );
+    _effect = gang ? 'gang' : 'peng';
     if (gang) {
-      _payGang(claim.from, claimant, 2);
-      _draw(claimant, replacement: true);
+      _payGang(claim.from, claimant, guangdong ? 3 : 2);
+      _draw(claimant, replacement: true, openGangPayer: claim.from);
     } else {
+      _afterGang = false;
+      _openGangPayer = null;
       _beginDiscard(claimant, null);
     }
   }
@@ -353,21 +528,24 @@ class MahjongRound implements GameRound {
     _gangPayments.add((from, to, points));
   }
 
-  void _recordWin(int seat, int tile, int? from) {
-    final points = _huPoints(seat, from == null ? null : tile);
-    if (from == null) {
-      for (final payer in _live.where((other) => other != seat)) {
-        _pay(payer, seat, points + 1);
-      }
+  void _recordWin(int seat, int tile, int? from, {required int bonus}) {
+    _effect = 'hu';
+    if (from == null && _wins.isEmpty) _nextDealer = seat;
+    final points = _huPoints(seat, from == null ? null : tile, bonus);
+    final solePayer = guangdong ? (from ?? _openGangPayer) : from;
+    if (solePayer != null) {
+      _pay(solePayer, seat, guangdong ? points * 3 : points);
     } else {
-      _pay(from, seat, points);
+      for (final payer in _live.where((other) => other != seat)) {
+        _pay(payer, seat, guangdong ? points : points + 1);
+      }
     }
     _wins.add(MahjongWin(seat, from, tile, points));
     _retired.add(seat);
   }
 
   void _advanceAfterWin(int seat) {
-    if (seats == 3 || _live.length <= 1) {
+    if (guangdong || firstSelfDraw || _live.length <= 1) {
       _finish();
     } else {
       _draw(_nextLive(seat));
@@ -386,9 +564,11 @@ class MahjongRound implements GameRound {
     _actionVersion++;
   }
 
-  void _draw(int seat, {bool replacement = false}) {
+  void _draw(int seat, {bool replacement = false, int? openGangPayer}) {
+    _afterGang = replacement;
+    _openGangPayer = openGangPayer;
     if (_wall.isEmpty) {
-      if (seats == 4) _settleExhaustion();
+      if (!guangdong) _settleExhaustion();
       _finish();
       return;
     }
@@ -404,7 +584,7 @@ class MahjongRound implements GameRound {
     final ready = {for (final seat in others) seat: _highestWait(seat)};
     for (final flower in flowers) {
       for (final other in List<int>.generate(seats, (i) => i)) {
-        if (!flowers.contains(other)) _pay(flower, other, 8);
+        if (!flowers.contains(other)) _pay(flower, other, 16);
       }
     }
     final notReady = ready.keys.where((seat) => ready[seat] == 0).toSet();
@@ -421,18 +601,24 @@ class MahjongRound implements GameRound {
   }
 
   int _highestWait(int seat) {
-    var best = 0;
-    for (var kind = 0; kind < 27; kind++) {
-      final copies = _matches(seat, kind);
-      final exposed = _melds[seat].where((meld) => meld.kind == kind);
-      if (copies.length +
-              exposed.fold(
-                0,
-                (sum, meld) => sum + (meld.type == MeldType.peng ? 3 : 4),
-              ) >=
-          4) {
-        continue;
+    final known = List.filled(27, 0);
+    for (final tile in {
+      ..._hands[seat],
+      ..._rivers.expand((river) => river),
+      ..._wins.map((win) => win.tile),
+    }) {
+      known[tileKind(tile)]++;
+    }
+    for (var i = 0; i < seats; i++) {
+      for (final meld in _melds[i]) {
+        if (i == seat || meld.type != MeldType.hiddenGang) {
+          known[meld.kind!] += meld.type == MeldType.peng ? 3 : 4;
+        }
       }
+    }
+    var best = 0;
+    for (var kind = 0; kind < known.length; kind++) {
+      if (known[kind] >= 4) continue;
       best = max(best, _huPoints(seat, kind * 4));
     }
     return best;

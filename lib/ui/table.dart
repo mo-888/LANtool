@@ -2,13 +2,18 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../game/cards.dart';
 import '../game/mahjong_view.dart';
 import '../game/mode.dart';
 import '../room/view.dart';
+import 'board_table.dart';
 import 'card_table.dart';
+import 'comparison_table.dart';
 import 'design.dart';
 import 'mahjong_table.dart';
 import 'rules.dart';
+import 'sanguosha_table.dart';
+import 'table_effects.dart';
 
 typedef SendMahjongAction = void Function(MahjongAction action, [int? value]);
 
@@ -21,6 +26,12 @@ class TablePage extends StatefulWidget {
     required this.onPlay,
     required this.onReset,
     this.onMahjong,
+    this.onExchange,
+    this.onAction,
+    this.onChat,
+    this.onCall,
+    this.inCall = false,
+    this.unread = false,
     this.onLeave,
     this.onToggleFullscreen,
     this.onToggleMusic,
@@ -34,6 +45,12 @@ class TablePage extends StatefulWidget {
   final ValueChanged<List<int>> onPlay;
   final VoidCallback onReset;
   final SendMahjongAction? onMahjong;
+  final ValueChanged<List<int>>? onExchange;
+  final void Function(String, Map<String, dynamic>)? onAction;
+  final VoidCallback? onChat;
+  final VoidCallback? onCall;
+  final bool inCall;
+  final bool unread;
   final VoidCallback? onLeave;
   final VoidCallback? onToggleFullscreen;
   final VoidCallback? onToggleMusic;
@@ -47,6 +64,20 @@ class TablePage extends StatefulWidget {
 class _TablePageState extends State<TablePage> {
   final _cards = <int>{};
   int? _tile;
+  final _exchange = <int>{};
+  int? _dealingVersion;
+
+  bool get _hasDedicatedTable =>
+      view.mode.isBoard ||
+      view.mode.isComparison ||
+      view.mode == GameMode.sanguosha;
+  String? get _climbingStage => view.gameData?['stage'] as String?;
+
+  @override
+  void initState() {
+    super.initState();
+    if (view.effect == 'deal') _dealingVersion = view.turnVersion;
+  }
 
   RoomView get view => widget.view;
   MahjongView get _mahjong => view.mahjong!;
@@ -56,11 +87,15 @@ class _TablePageState extends State<TablePage> {
   void didUpdateWidget(TablePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget.view;
+    if (view.turnVersion != old.turnVersion) {
+      _dealingVersion = view.effect == 'deal' ? view.turnVersion : null;
+    }
     if (old.dealNumber != view.dealNumber ||
         old.roundNumber != view.roundNumber ||
         old.turnVersion != view.turnVersion) {
       _cards.clear();
       _tile = null;
+      _exchange.clear();
     }
   }
 
@@ -104,6 +139,32 @@ class _TablePageState extends State<TablePage> {
                             : Icons.music_off_rounded,
                       ),
                     ),
+                  if (widget.onChat != null)
+                    IconButton(
+                      tooltip: '房间聊天',
+                      onPressed: widget.onChat,
+                      icon: Badge(
+                        isLabelVisible: widget.unread,
+                        child: const Icon(Icons.chat_bubble_outline_rounded),
+                      ),
+                    ),
+                  if (widget.onCall != null)
+                    IconButton(
+                      tooltip: '语音和视频通话',
+                      onPressed: widget.onCall,
+                      color: widget.inCall ? lime : null,
+                      icon: const Icon(Icons.call_outlined),
+                    ),
+                  if (view.isHost &&
+                      widget.connected &&
+                      _hasDedicatedTable &&
+                      (view.phase == TablePhase.finished ||
+                          view.missingRequiredPlayer))
+                    IconButton(
+                      tooltip: '返回房间',
+                      onPressed: view.active ? _confirmReset : widget.onReset,
+                      icon: const Icon(Icons.replay_rounded),
+                    ),
                   IconButton(
                     tooltip: '游戏规则',
                     onPressed: () => showRules(context, view.mode),
@@ -127,7 +188,9 @@ class _TablePageState extends State<TablePage> {
                     ),
                 ],
               ),
-              if (view.phase == TablePhase.finished)
+              if (_hasDedicatedTable)
+                Expanded(child: _dedicatedTable())
+              else if (view.phase == TablePhase.finished)
                 Expanded(child: _results(compact))
               else ...[
                 Row(
@@ -176,9 +239,20 @@ class _TablePageState extends State<TablePage> {
                           ),
                         ),
                         Expanded(
-                          child: view.mode.isMahjong
-                              ? MahjongCenter(view: view)
-                              : CardCenter(view: view),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (view.mode.isMahjong)
+                                MahjongCenter(view: view)
+                              else
+                                CardCenter(view: view),
+                              if (_dealingVersion != null)
+                                DealAnimation(
+                                  key: ValueKey(_dealingVersion),
+                                  mahjong: view.mode.isMahjong,
+                                ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 3),
                       ],
@@ -198,14 +272,16 @@ class _TablePageState extends State<TablePage> {
                           view: view,
                           compact: compact,
                           selected: _tile,
+                          exchanging: _exchange,
                           onTile:
                               _canAct &&
-                                  _mahjong.actions.contains(
-                                    MahjongAction.discard,
-                                  )
-                              ? (tile) => setState(
-                                  () => _tile = _tile == tile ? null : tile,
-                                )
+                                  (_mahjong.actions.contains(
+                                        MahjongAction.discard,
+                                      ) ||
+                                      _mahjong.actions.contains(
+                                        MahjongAction.exchange,
+                                      ))
+                              ? _chooseTile
                               : null,
                         )
                       : CardHand(
@@ -230,10 +306,243 @@ class _TablePageState extends State<TablePage> {
     },
   );
 
+  Widget _dedicatedTable() {
+    void act(String action, Map<String, dynamic> data) {
+      if (_canAct) widget.onAction?.call(action, data);
+    }
+
+    final table = switch (view.mode) {
+      _ when view.mode.isBoard => BoardTable(view: view, onAction: act),
+      GameMode.sanguosha => SanguoshaTable(view: view, onAction: act),
+      _ => ComparisonTable(view: view, onAction: act),
+    };
+    return Column(
+      children: [
+        if (!widget.connected || view.paused)
+          Text(_status, style: const TextStyle(color: gold, fontSize: 13)),
+        Expanded(
+          child: IgnorePointer(
+            ignoring: !widget.connected,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                table,
+                if (_dealingVersion != null)
+                  DealAnimation(key: ValueKey(_dealingVersion), mahjong: false),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _chooseTile(int tile) {
+    setState(() {
+      if (_mahjong.stage != MahjongStage.exchange) {
+        _tile = _tile == tile ? null : tile;
+        return;
+      }
+      if (_exchange.remove(tile)) return;
+      if (_exchange.length < 3 &&
+          (_exchange.isEmpty || tileSuit(_exchange.first) == tileSuit(tile))) {
+        _exchange.add(tile);
+      }
+    });
+  }
+
+  Widget _climbingActions(bool canPlay) {
+    final stage = _climbingStage;
+    if (stage == 'bid' || stage == 'counter') {
+      return _buttons([
+        OutlinedButton(
+          onPressed: canPlay
+              ? () => widget.onAction?.call(stage!, {'yes': false})
+              : null,
+          child: Text(stage == 'bid' ? '不包' : '不反包'),
+        ),
+        FilledButton(
+          onPressed: canPlay
+              ? () => widget.onAction?.call(stage!, {'yes': true})
+              : null,
+          child: Text(stage == 'bid' ? '包牌' : '反包'),
+        ),
+      ]);
+    }
+    if (stage != 'playing') {
+      final label = switch (stage) {
+        'partner' => '叫搭档牌',
+        'tribute' => '选择进贡牌',
+        'return' => '选择还贡牌',
+        'chooseTribute' => '选择贡牌',
+        _ => '等待其他玩家',
+      };
+      final choices =
+          (view.gameData?['choices'] as List?)?.cast<int>() ?? const [];
+      return _buttons([
+        FilledButton(
+          onPressed: canPlay && choices.isNotEmpty
+              ? () => _chooseClimbingCard(stage!, label, choices)
+              : null,
+          child: Text(label),
+        ),
+      ]);
+    }
+    return _buttons([
+      OutlinedButton(
+        onPressed: canPlay && view.lastCombination != null
+            ? () => widget.onPlay([])
+            : null,
+        child: const Text('不出'),
+      ),
+      FilledButton(
+        onPressed: canPlay && _cards.isNotEmpty ? _playClimbing : null,
+        child: const Text('出牌'),
+      ),
+    ]);
+  }
+
+  Future<void> _chooseClimbingCard(
+    String action,
+    String title,
+    List<int> cards,
+  ) async {
+    final version = view.turnVersion;
+    final result = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        scrollable: true,
+        content: SizedBox(
+          width: 440,
+          child: Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final card in cards)
+                CardFace(
+                  card: card,
+                  width: 46,
+                  onPressed: () => Navigator.pop(context, card),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && result != null && view.turnVersion == version && _canAct) {
+      widget.onAction?.call(action, {'card': result});
+    }
+  }
+
+  Future<void> _playClimbing() async {
+    final cards = _cards.toList()..sort();
+    final wild = ((view.gameData?['wildcards'] as List?)?.cast<int>() ?? [])
+        .where(_cards.contains)
+        .toList();
+    if (wild.isEmpty) {
+      widget.onPlay(cards);
+      return;
+    }
+    final version = view.turnVersion;
+    final meanings = {for (final card in wild) card: card % 54};
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: const Text('声明逢人配'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (index, card) in wild.indexed)
+                Row(
+                  children: [
+                    Text('第 ${index + 1} 张  '),
+                    DropdownButton<int>(
+                      value: meanings[card]! ~/ 4,
+                      items: [
+                        for (var rank = 0; rank < 13; rank++)
+                          DropdownMenuItem(
+                            value: rank,
+                            child: Text(cardRankLabel(rank * 4)),
+                          ),
+                      ],
+                      onChanged: (rank) => update(
+                        () => meanings[card] = rank! * 4 + meanings[card]! % 4,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    DropdownButton<int>(
+                      value: meanings[card]! % 4,
+                      items: [
+                        for (var suit = 0; suit < 4; suit++)
+                          DropdownMenuItem(
+                            value: suit,
+                            child: Text(cardSuit(suit)),
+                          ),
+                      ],
+                      onChanged: (suit) => update(
+                        () => meanings[card] = meanings[card]! ~/ 4 * 4 + suit!,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('出牌'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted &&
+        confirmed == true &&
+        _canAct &&
+        view.turnVersion == version) {
+      widget.onAction?.call('play', {
+        'cards': cards,
+        'wildcards': {
+          for (final entry in meanings.entries) '${entry.key}': entry.value,
+        },
+      });
+    }
+  }
+
   String get _status {
     if (!widget.connected) return '正在重新连接房主';
     if (view.hostPaused) return '房主切到了后台，牌局暂停';
     if (view.paused) return '有玩家掉线，牌局暂停';
+    if (view.mode.isClimbing) {
+      final other = view.seats[view.turn!]?.nickname;
+      final stage = switch (_climbingStage) {
+        'bid' => '包牌',
+        'counter' => '反包',
+        'partner' => '叫搭档',
+        'tribute' => '进贡',
+        'return' => '还贡',
+        'chooseTribute' => '选贡牌',
+        _ => null,
+      };
+      if (stage != null) return view.myTurn ? '轮到你$stage' : '等待 $other $stage';
+      if (view.mode == GameMode.guandan) {
+        final level = view.gameData?['level'] as int? ?? 2;
+        return '打 ${_rankName(level)} · ${cardTableStatus(view)}';
+      }
+    }
     return view.mode.isMahjong
         ? mahjongTableStatus(view)
         : cardTableStatus(view);
@@ -250,6 +559,9 @@ class _TablePageState extends State<TablePage> {
     }
     if (view.mode.isMahjong) return _mahjongActions();
     final canPlay = _canAct && view.myTurn;
+    if (view.mode.isClimbing) {
+      return _climbingActions(canPlay);
+    }
     if (view.phase == TablePhase.bidding) {
       return _buttons([
         OutlinedButton(
@@ -293,6 +605,18 @@ class _TablePageState extends State<TablePage> {
         widget.onMahjong?.call(action, value);
     bool can(MahjongAction action) => _canAct && actions.contains(action);
     return switch (_mahjong.stage) {
+      MahjongStage.exchange => _buttons([
+        FilledButton.tonal(
+          onPressed: can(MahjongAction.exchange) && _exchange.length == 3
+              ? () => widget.onExchange?.call(_exchange.toList())
+              : null,
+          child: Text(
+            actions.contains(MahjongAction.exchange)
+                ? '交换三张（${_exchange.length}/3）'
+                : '等待其他玩家换牌',
+          ),
+        ),
+      ]),
       MahjongStage.selectSuit => _buttons([
         for (final suit in TileSuit.values)
           FilledButton.tonal(
@@ -429,21 +753,25 @@ class _TablePageState extends State<TablePage> {
 
   String get _resultTitle => switch (view.mode) {
     GameMode.landlord => view.winner == view.landlord ? '地主获胜' : '农民获胜',
-    GameMode.fastThree => '上游 · ${view.seats[view.winner!]?.nickname}',
+    GameMode.fastRanking => '上游 · ${view.seats[view.winner!]?.nickname}',
     GameMode.fastFour => '${view.winningTeam == 0 ? '甲队' : '乙队'}获胜',
-    GameMode.mahjongThree =>
-      view.winner == null ? '流局' : '${view.seats[view.winner!]?.nickname}自摸获胜',
-    GameMode.mahjongFour => view.mahjong!.wins.isEmpty ? '流局' : '血战结算',
+    GameMode.mahjongFirst || GameMode.guangdong =>
+      view.winner == null ? '流局' : '${view.seats[view.winner!]?.nickname}获胜',
+    GameMode.mahjongThree ||
+    GameMode.mahjongFour => _mahjong.wins.isEmpty ? '流局' : '血战结算',
+    _ =>
+      view.winner == null ? '本局结算' : '${view.seats[view.winner!]?.nickname}获胜',
   };
 
   String get _resultDetail => switch (view.mode) {
     GameMode.landlord =>
       '底分 ${view.highBid} × ${view.multiplier}${view.spring ? (view.winner == view.landlord ? ' · 春天' : ' · 反春') : ''}',
-    GameMode.fastThree => '按出完顺序排名',
+    GameMode.fastThree => '按剩牌张数计分',
+    GameMode.fastRanking => '按出完顺序排名',
     GameMode.fastFour =>
       '败队剩 ${view.counts.fold(0, (sum, count) => sum + count)} 张${view.doubleShutout ? ' · 双关 ×2' : ''}',
-    GameMode.mahjongThree ||
-    GameMode.mahjongFour => '余牌 ${view.mahjong!.wallCount} 张',
+    _ when view.mode.isMahjong => '余牌 ${_mahjong.wallCount} 张',
+    _ => (view.gameData?['contract'] as String?) ?? view.mode.variant,
   };
 
   Widget _results(bool compact) => Center(
@@ -515,15 +843,23 @@ class _TablePageState extends State<TablePage> {
       case GameMode.landlord:
         return seat == view.landlord ? '地主' : '农民';
       case GameMode.fastThree:
-        return ['上游', '中游', '下游'][view.finishOrder.indexOf(seat)];
+        return seat == view.winner ? '先出完' : '余 ${view.counts[seat]} 张';
+      case GameMode.fastRanking:
+        final rank = view.finishOrder.indexOf(seat);
+        return rank < 0 ? '待排名' : ['上游', '中游', '下游'][rank];
       case GameMode.fastFour:
         return '${fastTeamName(seat)} · 余 ${view.counts[seat]}';
-      case GameMode.mahjongThree || GameMode.mahjongFour:
+      case _ when view.mode.isMahjong:
         final win = _mahjong.wins.where((win) => win.seat == seat).firstOrNull;
         return win == null ? '未胡' : (win.from == null ? '自摸' : '胡牌');
+      default:
+        final rank = view.finishOrder.indexOf(seat);
+        return rank < 0 ? '余 ${view.counts[seat]} 张' : '第 ${rank + 1} 名';
     }
   }
 }
+
+String _rankName(int rank) => rank == 2 ? '2' : cardRankLabel((rank - 3) * 4);
 
 String _score(int score) => score > 0 ? '+$score' : '$score';
 
@@ -556,8 +892,7 @@ class _Player extends StatelessWidget {
             ? '地主 · '
             : '农民 · ',
       GameMode.fastFour => '${fastTeamName(seat)} · ',
-      GameMode.mahjongThree ||
-      GameMode.mahjongFour => switch (view.mahjong!.suits[seat]) {
+      _ when view.mode.isMahjong => switch (view.mahjong!.suits[seat]) {
         final suit? => '缺${suit.label} · ',
         _ => '',
       },

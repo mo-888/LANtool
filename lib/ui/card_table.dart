@@ -7,13 +7,28 @@ import '../game/fast.dart';
 import '../game/mode.dart';
 import '../room/view.dart';
 import 'design.dart';
+import 'table_effects.dart';
 
-List<int> tableCardHint(RoomView view) => view.mode.isFast
-    ? suggestFastPlay(view.hand, view.lastCombination, opening: view.opening)
-    : suggestPlay(view.hand, view.lastCombination);
+List<int> tableCardHint(RoomView view) {
+  if (!view.mode.isFast) return suggestPlay(view.hand, view.lastCombination);
+  int? next;
+  for (var offset = 1; offset < view.counts.length; offset++) {
+    final seat = (view.localSeat + offset) % view.counts.length;
+    if (view.counts[seat] > 0) {
+      next = seat;
+      break;
+    }
+  }
+  return suggestFastPlay(
+    view.hand,
+    view.lastCombination,
+    opening: view.opening,
+    nextHasOne: next != null && view.counts[next] == 1,
+  );
+}
 
 String cardTableStatus(RoomView view) {
-  if (view.mode.isFast && view.retired(view.localSeat)) return '你已出完，等待结算';
+  if (view.retired(view.localSeat)) return '你已出完，等待结算';
   if (view.phase == TablePhase.bidding) {
     return view.myTurn ? '轮到你叫分' : '等待 ${view.seats[view.turn!]?.nickname} 叫分';
   }
@@ -71,7 +86,10 @@ class CardCenter extends StatelessWidget {
               child: view.lastCards.isEmpty
                   ? Center(
                       child: Text(
-                        view.phase == TablePhase.bidding ? '叫分确定地主' : '等待领出这一轮',
+                        view.phase == TablePhase.bidding &&
+                                view.mode == GameMode.landlord
+                            ? '叫分确定地主'
+                            : '等待领出这一轮',
                         style: const TextStyle(color: muted),
                         textAlign: TextAlign.center,
                       ),
@@ -80,7 +98,7 @@ class CardCenter extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '${view.seats[view.lastPlayer!]?.nickname ?? '玩家'} · ${view.lastCombination!.kind.label}',
+                          '${view.seats[view.lastPlayer!]?.nickname ?? '玩家'} · ${view.gameData?['combinationLabel'] ?? view.lastCombination!.kind.label}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
@@ -91,9 +109,15 @@ class CardCenter extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Expanded(
-                          child: CardFan(
-                            cards: view.lastCards,
-                            limit: compact ? 37 : 48,
+                          child: pieceEntrance(
+                            CardFan(
+                              cards: view.lastCards,
+                              limit: compact ? 37 : 48,
+                            ),
+                            key: ValueKey((
+                              view.lastPlayer,
+                              view.lastCards.join(','),
+                            )),
                           ),
                         ),
                       ],

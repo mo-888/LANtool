@@ -5,11 +5,16 @@ import 'package:flutter/material.dart';
 import '../game/mahjong_view.dart';
 import '../room/view.dart';
 import 'design.dart';
+import 'table_effects.dart';
 
 String mahjongTableStatus(RoomView view) {
   final table = view.mahjong!;
   if (view.retired(view.localSeat)) return '你已胡牌，等待其他玩家结算';
   return switch (table.stage) {
+    MahjongStage.exchange =>
+      table.actions.contains(MahjongAction.exchange)
+          ? '选择同一门的三张麻将牌'
+          : '等待其他玩家换三张',
     MahjongStage.selectSuit =>
       table.actions.contains(MahjongAction.selectSuit)
           ? '选择定缺的花色'
@@ -191,7 +196,22 @@ class _River extends StatelessWidget {
                       runSpacing: gap,
                       children: [
                         for (final (kind, last) in tiles.skip(first))
-                          TileFace(kind: kind, width: width, selected: last),
+                          if (last)
+                            pieceEntrance(
+                              TileFace(
+                                kind: kind,
+                                width: width,
+                                selected: true,
+                              ),
+                              key: ValueKey((
+                                seat,
+                                table.lastDiscard,
+                                table.claimTile,
+                              )),
+                              fromAbove: true,
+                            )
+                          else
+                            TileFace(kind: kind, width: width),
                       ],
                     ),
                   );
@@ -212,9 +232,11 @@ class MahjongHand extends StatelessWidget {
     required this.selected,
     required this.onTile,
     required this.compact,
+    this.exchanging = const {},
   });
   final RoomView view;
   final int? selected;
+  final Set<int> exchanging;
   final ValueChanged<int>? onTile;
   final bool compact;
 
@@ -233,7 +255,8 @@ class MahjongHand extends StatelessWidget {
         if (twoRows) hand.skip(across).toList(),
       ];
       final missing = view.mahjong!.suits[view.localSeat];
-      final mustDiscardMissing = hand.any((tile) => tileSuit(tile) == missing);
+      final mustDiscardMissing =
+          missing != null && hand.any((tile) => tileSuit(tile) == missing);
       return Column(
         children: [
           for (final row in tiles)
@@ -263,14 +286,19 @@ class MahjongHand extends StatelessWidget {
                                 : tile == drawn
                                 ? 5
                                 : gap,
-                            bottom: tile == selected ? 8 : 0,
+                            bottom:
+                                tile == selected || exchanging.contains(tile)
+                                ? 8
+                                : 0,
                           ),
                           child: TileFace(
                             key: ValueKey(tile),
                             kind: tileKind(tile),
                             width: width,
-                            isMissing: tileSuit(tile) == missing,
-                            selected: tile == selected,
+                            isMissing:
+                                missing != null && tileSuit(tile) == missing,
+                            selected:
+                                tile == selected || exchanging.contains(tile),
                             onTap:
                                 onTile == null ||
                                     (mustDiscardMissing &&
@@ -308,12 +336,6 @@ class TileFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final suit = TileSuit.values[kind ~/ 9];
-    final color = switch (suit) {
-      TileSuit.characters => const Color(0xFFA03B2B),
-      TileSuit.dots => const Color(0xFF255278),
-      TileSuit.bamboo => const Color(0xFF226845),
-    };
     final label = TileSuit.labelFor(kind);
     return Semantics(
       label: label,
@@ -325,39 +347,23 @@ class TileFace extends StatelessWidget {
         width: width,
         height: width * 1.27,
         child: Material(
-          color: isMissing ? const Color(0xFFFFE9BF) : const Color(0xFFFFF9E9),
+          color: const Color(0xFFF5F3E1),
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(width * .13),
             side: BorderSide(
-              width: selected ? 2 : .75,
-              color: selected ? gold : const Color(0xFFC8C8A7),
+              width: selected ? 2 : 1,
+              color: selected
+                  ? gold
+                  : isMissing
+                  ? const Color(0xFFBD8836)
+                  : const Color(0xFFA9A88D),
             ),
           ),
-          child: InkWell(
-            onTap: onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: selected ? gold : const Color(0xFF578365),
-                    width: width * .085,
-                  ),
-                ),
-              ),
-              child: Center(
-                child: Text(
-                  '${label[0]}\n${label[1]}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: width * .40,
-                    height: 1.06,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
+          child: Ink.image(
+            image: AssetImage('assets/tiles/$kind.png'),
+            fit: BoxFit.fill,
+            child: InkWell(onTap: onTap),
           ),
         ),
       ),

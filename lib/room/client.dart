@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../game/mahjong_view.dart';
+import '../game/mode.dart';
 import 'invite.dart';
+import 'message.dart';
 import 'view.dart';
 
 class RoomClient {
@@ -27,6 +29,9 @@ class RoomClient {
   final RoomInvite invite;
   final String _nickname;
   final _changes = StreamController<void>.broadcast();
+  final _signals = StreamController<(int, Map<String, dynamic>)>.broadcast();
+  final _messages = <RoomMessage>[];
+  final _transfers = <HttpClient>{};
   String? _seatToken;
   String? _notice;
   String? endReason;
@@ -43,6 +48,15 @@ class RoomClient {
   RoomView get view => _view!;
   Stream<void> get changes => _changes.stream;
   bool get connected => _connected;
+  List<RoomMessage> get messages => List.unmodifiable(_messages);
+  Stream<(int, Map<String, dynamic>)> get signals => _signals.stream;
+
+  RoomInvite gameInvite(int proposal, {String? ip}) => RoomInvite(
+    ip: ip ?? invite.ip,
+    port: invite.port,
+    roomId: view.roomId,
+    game: proposal,
+  );
 
   String? takeNotice() {
     final result = _notice;
@@ -52,6 +66,22 @@ class RoomClient {
 
   void setReady(bool ready) => _send('ready', {'value': ready});
   void startRound() => _send('start');
+  void propose(GameMode mode, int players) =>
+      _send('propose', {'mode': mode.name, 'players': players});
+  void joinGame(int proposal) => _send('joinGame', {'proposal': proposal});
+  void cancelGame() => _send('cancelGame');
+  void leaveGame() => _send('leaveGame');
+  void sendText(String text) => _send('message', {'text': text});
+  void setCall({required bool joined, bool camera = false, String? session}) =>
+      _send('call', {'joined': joined, 'camera': camera, 'session': ?session});
+  void signal(int to, Map<String, dynamic> signal) =>
+      _send('signal', {'to': to, 'signal': signal});
+
+  void act(String action, Map<String, dynamic> arguments) => _send('act', {
+    'turnVersion': view.turnVersion,
+    'action': action,
+    'arguments': arguments,
+  });
   void bid(int value) =>
       _send('bid', {'turnVersion': view.turnVersion, 'value': value});
   void play(List<int> cards) =>
@@ -61,9 +91,118 @@ class RoomClient {
     'action': action.name,
     'value': ?value,
   });
+  void exchange(List<int> tiles) => _send('mahjong', {
+    'turnVersion': view.turnVersion,
+    'action': MahjongAction.exchange.name,
+    'tiles': tiles,
+  });
+
+  Future<void> upload(
+    Stream<List<int>> contents, {
+    required String name,
+    required int bytes,
+    required MessageKind kind,
+  }) async {
+    if (bytes < 0 || bytes > attachmentLimit) {
+      throw const RoomException('单个附件不能超过 100 MB。');
+    }
+    final filename = cleanAttachmentName(name);
+    await _transfer((client, token) async {
+      final uri = Uri(
+        scheme: 'http',
+        host: invite.ip,
+        port: invite.port,
+        path: '/attachments',
+        queryParameters: {'name': filename, 'kind': kind.name},
+      );
+      final request = await client.postUrl(uri);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.headers.contentType = ContentType.binary;
+      request.contentLength = bytes;
+      await request.addStream(contents.timeout(const Duration(seconds: 20)));
+      final response = await request.close().timeout(
+        const Duration(seconds: 25),
+      );
+      await response.drain<void>();
+      if (response.statusCode == HttpStatus.requestEntityTooLarge) {
+        throw const RoomException('附件超出房间的文件容量。');
+      }
+      if (response.statusCode != HttpStatus.created) {
+        throw const RoomException('附件未发送成功。');
+      }
+    });
+  }
+
+  Future<void> download(RoomMessage message, File destination) async {
+    final id = message.attachment;
+    final bytes = message.bytes;
+    if (id == null || bytes == null || bytes < 0 || bytes > attachmentLimit) {
+      throw const RoomException('附件信息无效。');
+    }
+    final staging = await destination.parent.createTemp('.lantool-download-');
+    try {
+      final part = File('${staging.path}${Platform.pathSeparator}data');
+      await _transfer((client, token) async {
+        final uri = Uri(
+          scheme: 'http',
+          host: invite.ip,
+          port: invite.port,
+          pathSegments: ['attachments', id],
+        );
+        final request = await client.getUrl(uri);
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        final response = await request.close().timeout(
+          const Duration(seconds: 20),
+        );
+        if (response.statusCode != HttpStatus.ok ||
+            response.contentLength != bytes) {
+          throw const RoomException('附件已失效或无法读取。');
+        }
+        var received = 0;
+        final sink = part.openWrite();
+        try {
+          await sink.addStream(
+            response.timeout(const Duration(seconds: 20)).map((chunk) {
+              received += chunk.length;
+              if (received > bytes) throw const FormatException();
+              return chunk;
+            }),
+          );
+        } finally {
+          await sink.close();
+        }
+        if (received != bytes) throw const RoomException('附件接收不完整。');
+      });
+      await part.rename(destination.path);
+    } finally {
+      await staging.delete(recursive: true);
+    }
+  }
+
+  Future<void> _transfer(
+    Future<void> Function(HttpClient, String) action,
+  ) async {
+    final token = _seatToken;
+    if (!_connected || _disposed || token == null) {
+      throw const RoomException('与房主的连接已中断。');
+    }
+    final client = HttpClient()
+      ..findProxy = null
+      ..connectionTimeout = const Duration(seconds: 5);
+    _transfers.add(client);
+    try {
+      await action(client, token);
+    } on TimeoutException {
+      throw const RoomException('附件传输超时。');
+    } finally {
+      _transfers.remove(client);
+      client.close(force: true);
+    }
+  }
+
   void resetRound() => _send('reset');
 
-  void setForeground(bool foreground) {
+  void setForeground(bool foreground, {bool disconnect = true}) {
     if (_disposed || _foreground == foreground) return;
     _foreground = foreground;
     _retry?.cancel();
@@ -71,7 +210,7 @@ class RoomClient {
     _retrySince = null;
     if (foreground) {
       _scheduleReconnect(immediately: true);
-    } else {
+    } else if (disconnect) {
       final socket = _socket;
       if (socket != null) _lost(socket);
     }
@@ -135,7 +274,7 @@ class RoomClient {
   void _receive(WebSocket socket, dynamic frame, Completer<void> welcome) {
     if (_disposed || !identical(socket, _socket)) return;
     try {
-      if (frame is! String || frame.length > 8192) {
+      if (frame is! String || frame.length > 131072) {
         throw const FormatException();
       }
       final message = jsonDecode(frame) as Map<String, dynamic>;
@@ -152,6 +291,22 @@ class RoomClient {
         case 'state':
           if (!_connected) throw const FormatException();
           _view = _readView(message);
+        case 'message':
+          if (!_connected) throw const FormatException();
+          final item = RoomMessage.fromJson(
+            message['message'] as Map<String, dynamic>,
+          );
+          if (_messages.isEmpty || item.id > _messages.last.id) {
+            _messages.add(item);
+            if (_messages.length > 150) _messages.removeAt(0);
+          }
+        case 'signal':
+          if (!_connected) throw const FormatException();
+          _signals.add((
+            message['from'] as int,
+            message['signal'] as Map<String, dynamic>,
+          ));
+          return;
         case 'error':
           final reason = message['message'] as String;
           if (!welcome.isCompleted) {
@@ -184,16 +339,19 @@ class RoomClient {
     final next = RoomView.fromJson(message['view'] as Map<String, dynamic>);
     final roomId = _view?.roomId ?? invite.roomId;
     if ((roomId != null && roomId != next.roomId) ||
-        next.seats.length != next.mode.seats ||
-        next.localSeat < 0 ||
+        (next.selectedMode?.supports(next.seats.length) != true &&
+            next.seats.isNotEmpty) ||
+        next.localSeat < -1 ||
         next.localSeat >= next.seats.length ||
+        next.seatMembers.length != next.seats.length ||
+        !next.members.any((member) => member.id == next.localMember) ||
+        (next.seated && next.seatMembers[next.localSeat] != next.localMember) ||
         next.bids.length != next.seats.length ||
         next.counts.length != next.seats.length ||
         next.roundScores.length != next.seats.length ||
         ((next.mahjong != null) !=
-            (next.mode.isMahjong && next.phase != TablePhase.lobby)) ||
-        (_view != null &&
-            (next.localSeat != _view!.localSeat || next.mode != _view!.mode))) {
+            (next.selectedMode?.isMahjong == true && next.inTable)) ||
+        (_view != null && next.localMember != _view!.localMember)) {
       throw const FormatException();
     }
     return next;
@@ -265,6 +423,10 @@ class RoomClient {
     _socket = null;
     _connected = false;
     if (socket != null) await _closeSocket(socket);
+    for (final transfer in _transfers.toList()) {
+      transfer.close(force: true);
+    }
+    await _signals.close();
     await _changes.close();
   }
 }

@@ -1,55 +1,62 @@
 # LANtool · 好友牌桌
 
-LANtool 0.2.0 是手机、平板和电脑共用的局域网牌桌。每台设备都能开房或加入，牌局由房主设备运行。联机无需账号，内置音乐可离线播放。
+LANtool 0.3.0 是手机、平板和电脑共用的局域网房间。每台设备都能开房或加入。房间支持聊天、附件、通话和 17 款棋牌桌游。联机无需账号，牌桌音乐随应用安装。
 
 ## 安装
 
 | 平台 | 安装方式 |
 | --- | --- |
-| Windows x64 | 解压整个 ZIP，双击 `LANtool/lantool.exe`。 [下载 ZIP](dist/LANtool-0.2.0-Windows-x64.zip) |
-| Android | 在手机或平板上打开试用签名的 APK 安装。如果系统提示，给打开 APK 的文件管理器授予安装权限。 [下载 APK](dist/LANtool-0.2.0-Android.apk) |
-| Linux x64 | 解压后，在 `LANtool` 目录运行 `./lantool`。 [下载 tar.gz](dist/LANtool-0.2.0-Linux-x64.tar.gz) |
-| iOS/iPadOS、macOS | 已更新原生工程，待在 macOS 上用 Xcode 构建、签名和验收。 |
+| Windows x64 | 解压整个 ZIP，双击目录里的 `LANtool/lantool.exe`。[下载 ZIP](dist/LANtool-0.3.0-Windows-x64.zip) |
+| Android | 在手机或平板上打开 APK。系统提示时，允许打开 APK 的应用安装软件。本地试用包沿用调试签名。[下载 APK](dist/LANtool-0.3.0-Android.apk) |
+| Linux x64 | 解压后，在 `LANtool` 目录运行 `./lantool`。[下载 tar.gz](dist/LANtool-0.3.0-Linux-x64.tar.gz) |
+| iOS/iPadOS、macOS | 源码包含工程和权限配置，待在 macOS 上构建、签名和验收。 |
 
-Linux 运行版需要 GTK 3、GStreamer 基础库和 MP3 播放插件。Ubuntu 24.04 缺少这些组件时可运行以下命令。Avahi 用于发现附近房间，手动输入地址也能加入。
+Ubuntu 24.04 可用以下命令安装运行依赖。Avahi 用于发现附近房间，PulseAudio 工具与 FFmpeg 用于录制语音消息。
 
 ```bash
-sudo apt install libgtk-3-0t64 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good avahi-daemon
+sudo apt install libgtk-3-0t64 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good avahi-daemon pulseaudio-utils ffmpeg
 ```
 
-## 开一桌
+## 开房和开局
 
-1. 所有人连到同一个 Wi-Fi 或有线局域网，并使用 **LANtool 0.2.0**。
-2. 一人点 **创建房间**，选择玩法。其他人从 **附近房间** 加入，也可以扫描房主 **邀请好友** 里的二维码，或输入画面上的 `IP:端口`。
-3. 访客点 **准备**，房主开始。结算后，房主点 **再来一局**，大家可以再次准备。
+1. 各设备连到同一 Wi-Fi 或有线局域网，统一使用 **LANtool 0.3.0**。房主点 **创建房间**。其他人从 **附近房间** 加入，也可以扫描 **邀请好友** 的二维码或填写 `IP:端口`。一间房最多 10 人。
+2. 进房即可聊天。要开局，房主点右上角的手柄图标，按 **类别 → 游戏 → 玩法和人数** 选择。点 **发送游戏邀请**，房间聊天里会出现邀请卡片。
+3. 玩家点 **接受邀请** 入座。邀请链接也可从卡片复制，粘贴到首页的 **房间地址** 加入。席位齐了，房主点 **开始游戏**。其余成员可以留在房间聊天。
+4. 手机进牌桌时会请求横屏和全屏。牌桌右上角可打开房间聊天、通话、游戏规则和全屏。结算后由房主返回房间或再开一局。
 
-如使用访客 Wi-Fi，路由器可能隔离设备。桌面防火墙弹出提示时，允许 LANtool 在专用网络接收连接。扫码需要相机权限。WSL 用户可优先让 Windows 客户端开房，实体设备通常能直接连接 Windows 的局域网地址。
+如设备互相找不到，可改用房主地址。访客 Wi-Fi 可能隔离设备，桌面防火墙提示时允许 LANtool 在专用网络接收连接。WSL 环境也可直接用 Windows 客户端开房。房主退出后房间结束，未保存的聊天附件随房清理。
 
-房主切后台或仍在出牌的玩家掉线时，房间会暂停并尝试重连。房主退出应用后，房间结束。手机牌局默认请求横屏和全屏，系统允许时自动切换。牌桌右上角可以切换全屏和音乐，离开牌桌后停止播放。
+## 消息、附件和通话
 
-## 验收记录
-
-0.2.0 已在 Windows 11、Ubuntu 24.04（WSL）和 Android 15 模拟器上同桌入座、准备并发牌。Android 与 Linux 完成了四人川麻的定缺和首手出牌同步。Windows 和 Linux 验证了全屏切换，Android 模拟器验证了横屏沉浸模式。静态检查和 28 项自动化测试通过，覆盖规则、断线恢复和小屏操作。
-
-## 玩法
-
-| 游戏 | 本版规则 |
+| 功能 | 操作 |
 | --- | --- |
-| 斗地主 · 三人 | 轮流叫分，地主先出。炸弹、王炸、春天或反春翻倍。 |
-| 跑得快 · 三人 | 每人 16 张。前两人出完后按上游、中游、下游分别计 +2、0、−2 分。 |
-| 跑得快 · 四人 | 每人 13 张，对座组队。一队两人出完后，按败队剩牌总数计分，败队两人都没跑掉时翻倍。 |
-| 川麻 · 三人 | 使用万、筒、条，开局定缺，可碰和杠。首位自摸者获胜，牌墙用完仍无人自摸则流局。 |
-| 川麻 · 四人 | 血战到底。可以自摸、点炮、一炮多响和抢补杠。胡牌退场，其余玩家继续，直到三人胡牌或牌墙用尽。 |
+| 文字 | 在房间输入并发送。牌桌内打开 **房间聊天**，可接着聊同一段记录。 |
+| 语音消息 | 点输入框旁的 **＋ → 录制语音**，授权麦克风后录制，最长 60 秒。接收方点播放试听。 |
+| 视频与文件 | 点 **＋ → 发送视频／发送文件**。单个附件上限 100 MiB。文件先显示名称和大小，接收方可按需播放或保存。Windows/Linux 的视频交给系统播放器打开。 |
+| 实时通话 | 点电话图标，选 **加入语音** 或 **加入视频**。同房最多 6 人通话，可静音、开关摄像头。点 **关闭通话面板** 可返回牌桌继续通话。 |
 
-在准备大厅点 **规则**，或在牌桌右上角点 **游戏规则**，可查看牌型、杠分和流局结算细则。斗地主使用 *Marty Gots a Plan*，跑得快使用 *Carefree*，川麻使用 *Bossa Antigua*。三首曲目均由 Kevin MacLeod 创作，采用 CC BY 4.0 授权。 [音乐出处与授权](assets/music/ATTRIBUTION.txt)
+## 玩法与素材
 
-## 源码与构建
+| 类别 | 游戏 |
+| --- | --- |
+| 扑克 | 斗地主、跑得快、争上游、双扣、掼蛋、板子、炸金花、德州扑克、21 点、牛牛、三公 |
+| 麻将 | 四川麻将、广东麻将 |
+| 棋类 | 五子棋、中国象棋、围棋 |
+| 桌游 | 三国杀标准身份场 |
 
-使用 Flutter 3.44.5（Dart 3.12.2）。在 Linux 构建前安装 GTK 3 和 GStreamer 开发库，在 Windows 使用带 C++ 桌面开发组件的 Visual Studio，在 macOS 使用 Xcode。
+17 款游戏共 22 种玩法。跑得快保留三人上中下游、四人对座组队，并加入规则文件中的三人 16 张玩法。川麻提供三人首位自摸、三人自摸血战和四人血战到底。三人板子按每人 13 张、余牌不发处理，上中下游基础分为 +1、0、−1。牌桌的 **游戏规则** 可查看所选玩法细则。 [规则目录](docs/game-rules/README.md)
+
+牌桌使用拟真扑克牌面、麻将牌、木纹棋盘和三国杀客户端牌图。内置洗牌、发牌、出牌、碰杠胡、落子、吃子等 10 种操作音效，以及 9 首背景音乐。五首取自游戏客户端，四首按玩法选配。四川麻将和广东麻将本版共用威海麻将客户端的曲目。各平台的曲目使用频次尚未核实。 [素材来源](assets/music/ATTRIBUTION.txt)
+
+## 验收与构建
+
+静态检查通过，127 项自动化测试全部通过，覆盖全部 22 种玩法的联机开局。Android 15 模拟器和 Linux 已验证文字、视频预览与保存、Android 向 Linux 的实时画面和五子棋落子。两个 Linux 发布版已验证局内双向聊天与实时语音，以及棋桌音乐和落子音效。Windows x64 包已验证启动与原生组件加载，聊天室和媒体设备待在 Windows 交互环境验证。iOS、iPadOS 和 macOS 待构建与验收。 [验收记录](dist/LANtool-0.3.0-验收/README.md)
+
+项目使用 Flutter 3.44.5 和 Dart 3.12.2。在 Linux 构建前安装 GTK 3 和 GStreamer 开发库，在 Windows 使用带桌面 C++ 组件的 Visual Studio，在 macOS 使用 Xcode。
 
 ```bash
 flutter pub get
-flutter analyze
+dart analyze lib test
 flutter test
 ```
 
@@ -62,5 +69,3 @@ flutter build windows --release
 flutter build macos --release
 flutter build ios --release
 ```
-
-`lib/game/` 实现三款游戏的规则，`lib/room/` 处理房主裁决、局域网发现和断线恢复，`lib/ui/` 提供大厅和牌桌。游戏面向互相信任的局域网设备，牌局流量通过本地 WebSocket 传输。

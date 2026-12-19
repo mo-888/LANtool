@@ -98,7 +98,11 @@ class Combination {
     }
     if (sizes.contains(4)) {
       final body = ranks[sizes.indexOf(4)];
-      if (size == 6) yield shape(ComboKind.fourSingles, body);
+      if (size == 6 &&
+          ranks.length == 3 &&
+          !(ranks.contains(16) && ranks.contains(17))) {
+        yield shape(ComboKind.fourSingles, body);
+      }
       if (size == 8 && sizes.where((count) => count == 2).length == 2) {
         yield shape(ComboKind.fourPairs, body);
       }
@@ -132,6 +136,11 @@ class Combination {
             ranks
                 .where((rank) => rank < low || rank > high)
                 .any((rank) => groups[rank]!.length != 2)) {
+          continue;
+        }
+        if (kind == ComboKind.planeSingles &&
+            ranks.contains(16) &&
+            ranks.contains(17)) {
           continue;
         }
         yield shape(kind, high);
@@ -196,10 +205,21 @@ List<int> suggestPlay(List<int> hand, Combination? against) {
       for (final entry in groups.entries)
         if (entry.key < low || entry.key > high) entry.value,
     ];
-    final singles = outside
-        .expand((cards) => cards)
-        .take(extraSingles)
-        .toList();
+    final singles = <int>[];
+    for (final group in outside) {
+      if (singles.length == extraSingles) break;
+      if (against.kind == ComboKind.fourSingles) {
+        if (group.first == bigJoker && singles.contains(smallJoker)) continue;
+        singles.add(group.first);
+      } else {
+        for (final card in group) {
+          if (singles.length == extraSingles) break;
+          if (card != bigJoker || !singles.contains(smallJoker)) {
+            singles.add(card);
+          }
+        }
+      }
+    }
     final pairs = outside
         .where((cards) => cards.length >= 2)
         .take(extraPairs)

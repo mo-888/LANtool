@@ -12,12 +12,19 @@ class BackgroundMusic {
 
   void update(GameMode? mode) {
     if (_disposed) return;
-    final target = switch (mode) {
+    final track = switch (mode) {
       null => null,
-      GameMode.landlord => 'music/landlord.mp3',
-      GameMode.fastThree || GameMode.fastFour => 'music/fast.mp3',
-      GameMode.mahjongThree || GameMode.mahjongFour => 'music/mahjong.mp3',
+      GameMode.landlord => 'landlord',
+      GameMode.fastThree || GameMode.fastRanking || GameMode.fastFour => 'fast',
+      GameMode.guandan => 'guandan',
+      GameMode.blackjack => 'blackjack',
+      GameMode.sanguosha => 'strategy',
+      _ when mode.isMahjong => 'mahjong',
+      _ when mode.isBoard => 'board',
+      _ when mode.isComparison => 'casino',
+      _ => 'climb',
     };
+    final target = track == null ? null : 'music/$track.mp3';
     if (target == _target) return;
     _target = target;
     _pending = _pending.then((_) async {

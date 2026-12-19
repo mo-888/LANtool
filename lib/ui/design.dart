@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -260,98 +259,73 @@ class CardFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final value = card;
-    final red = value != null && cardIsRed(value);
-    final joker = value != null && value >= smallJoker;
-    final mark = value == null
-        ? ''
-        : joker
-        ? (value == bigJoker ? '★' : '✦')
-        : cardSuit(value);
+    final value = card == null ? null : card! % 54;
+    final mark = value == null ? '' : cardSuit(value);
+    final color = value != null && cardIsRed(value)
+        ? const Color(0xFFAF2927)
+        : const Color(0xFF262623);
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(width * .15),
+      borderRadius: BorderRadius.circular(width * .12),
       side: BorderSide(
-        width: selected ? 2 : 1,
-        color: selected
-            ? gold
-            : value == null
-            ? const Color(0xFF598472)
-            : const Color(0xFFCFC7A9),
+        width: selected ? 2 : .8,
+        color: selected ? gold : const Color(0xFFC7BFA9),
       ),
     );
-    final color = red ? const Color(0xFF9F372B) : const Color(0xFF18342A);
     final face = SizedBox(
       width: width,
       height: width * 1.37,
       child: Material(
-        color: value == null
-            ? const Color(0xFF254A3B)
-            : const Color(0xFFFFF8E6),
+        color: const Color(0xFFFDFBF3),
         shape: shape,
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (value == null) ...[
-                Positioned.fill(child: CustomPaint(painter: const _CardBack())),
-                Center(
-                  child: Icon(
-                    Icons.hub_rounded,
-                    size: width * .42,
-                    color: lime,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              value == null
+                  ? 'assets/cards/back.png'
+                  : 'assets/cards/$value.png',
+              fit: BoxFit.fill,
+              excludeFromSemantics: true,
+              filterQuality: FilterQuality.medium,
+            ),
+            if (value != null && edgeIndex)
+              Positioned(
+                left: width * .042,
+                top: width * .043,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFDFBF3),
+                    borderRadius: BorderRadius.circular(width * .035),
                   ),
-                ),
-              ] else ...[
-                Positioned(
-                  top: width * .075,
-                  left: width * .10,
-                  child: Text(
-                    edgeIndex && joker
-                        ? (value == bigJoker ? '大' : '小')
-                        : cardRankLabel(value),
-                    style: TextStyle(
-                      color: color,
-                      fontSize:
-                          width *
-                          (edgeIndex
-                              ? .29
-                              : joker
-                              ? .27
-                              : .34),
-                      fontWeight: FontWeight.w800,
-                      height: 1.15,
-                    ),
-                  ),
-                ),
-                if (edgeIndex)
-                  Positioned(
-                    left: width * .10,
-                    top: width * .41,
-                    child: Text(
-                      mark,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: width * .29,
-                        height: 1,
+                  child: SizedBox(
+                    width: width * .33,
+                    height: width * .63,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        value == smallJoker
+                            ? '小'
+                            : value == bigJoker
+                            ? '大'
+                            : '${cardRankLabel(value)}\n$mark',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: width * .28,
+                          fontWeight: FontWeight.w800,
+                          height: 1.04,
+                        ),
                       ),
                     ),
                   ),
-                Align(
-                  alignment: Alignment(0, edgeIndex ? .67 : .34),
-                  child: Text(
-                    mark,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: width * .62,
-                      height: 1,
-                    ),
-                  ),
                 ),
-              ],
-            ],
-          ),
+              ),
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(onTap: onPressed),
+            ),
+          ],
         ),
       ),
     );
@@ -363,35 +337,4 @@ class CardFace extends StatelessWidget {
       child: face,
     );
   }
-}
-
-class _CardBack extends CustomPainter {
-  const _CardBack();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF54806D)
-      ..strokeWidth = .7;
-    for (var offset = -size.height; offset < size.width; offset += 8) {
-      canvas.drawLine(
-        Offset(offset, 0),
-        Offset(offset + size.height, size.height),
-        paint,
-      );
-    }
-    final rect =
-        Offset(size.width * .09, size.width * .09) &
-        Size(size.width * .82, size.height - size.width * .18);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        rect,
-        Radius.circular(math.max(3, size.width * .09)),
-      ),
-      paint..style = PaintingStyle.stroke,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _CardBack oldDelegate) => false;
 }

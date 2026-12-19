@@ -26,7 +26,7 @@ void main() {
       ComboKind.plane: [3, 3, 3, 4, 4, 4],
       ComboKind.planeSingles: [3, 3, 3, 4, 4, 4, 5, 5],
       ComboKind.planePairs: [3, 3, 3, 4, 4, 4, 5, 5, 6, 6],
-      ComboKind.fourSingles: [3, 3, 3, 3, 4, 4],
+      ComboKind.fourSingles: [3, 3, 3, 3, 4, 5],
       ComboKind.fourPairs: [3, 3, 3, 3, 4, 4, 5, 5],
       ComboKind.bomb: [3, 3, 3, 3],
       ComboKind.rocket: [16, 17],
@@ -36,6 +36,9 @@ void main() {
     }
     expect(Combination.identify(cards([11, 12, 13, 14, 15])), isNull);
     expect(Combination.identify(cards([3, 3, 3, 3, 4, 4, 4, 4]))?.kind, isNull);
+    expect(Combination.identify(cards([3, 3, 3, 3, 4, 4])), isNull);
+    expect(Combination.identify(cards([3, 3, 3, 3, 16, 17])), isNull);
+    expect(Combination.identify(cards([3, 3, 3, 4, 4, 4, 16, 17])), isNull);
     expect(Combination.identify([0, 0]), isNull);
     expect(Combination.identify([54]), isNull);
   });
@@ -74,6 +77,8 @@ void main() {
     expect(() => round.bid(0, 1), throwsA(isA<GameRuleException>()));
     round.bid(0, 2);
     round.bid(1, 0);
+    expect(round.phase, RoundPhase.bidding);
+    round.bid(2, 0);
     expect(round.landlord, 0);
     expect(round.hand(0), hasLength(20));
     expect(round.turn, 0);

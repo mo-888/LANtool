@@ -5,62 +5,100 @@ import 'package:lantool/game/mode.dart';
 import 'package:lantool/room/view.dart';
 import 'package:lantool/ui/design.dart';
 import 'package:lantool/ui/home.dart';
+import 'package:lantool/ui/game_picker.dart';
 import 'package:lantool/ui/table.dart';
 
 void main() {
-  testWidgets(
-    'home fits a narrow phone and a wide desktop and selects a mode',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final nickname = TextEditingController(text: '一个很长的测试玩家昵称用于验证截断');
-      final address = TextEditingController();
-      addTearDown(nickname.dispose);
-      addTearDown(address.dispose);
-      GameMode? created;
-      for (final size in [const Size(320, 640), const Size(1280, 800)]) {
-        tester.view.physicalSize = size;
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: appTheme(),
-            home: Scaffold(
-              body: Column(
-                children: [
-                  AppHeader(connected: true, onLeave: () {}),
-                  Expanded(
-                    child: HomePage(
-                      nickname: nickname,
-                      address: address,
-                      rooms: const [],
-                      searching: false,
-                      searchUnavailable: false,
-                      joining: false,
-                      canScan: true,
-                      onCreate: (mode) => created = mode,
-                      onJoin: () {},
-                      onScan: () {},
-                      onRefresh: () {},
-                      onNearby: (_) {},
-                    ),
+  testWidgets('home creates a room directly on narrow and wide layouts', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final nickname = TextEditingController(text: '一个很长的测试玩家昵称用于验证截断');
+    final address = TextEditingController();
+    addTearDown(nickname.dispose);
+    addTearDown(address.dispose);
+    var created = 0;
+    for (final size in [const Size(320, 640), const Size(1280, 800)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                AppHeader(connected: true, onLeave: () {}),
+                Expanded(
+                  child: HomePage(
+                    nickname: nickname,
+                    address: address,
+                    rooms: const [],
+                    searching: false,
+                    searchUnavailable: false,
+                    joining: false,
+                    canScan: true,
+                    onCreate: () => created++,
+                    onJoin: () {},
+                    onScan: () {},
+                    onRefresh: () {},
+                    onNearby: (_) {},
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('好友牌桌'), findsOneWidget);
+      expect(find.text('创建房间'), findsOneWidget);
+      expect(find.text('加入房间'), findsWidgets);
+      await tester.tap(find.text('创建房间'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    expect(created, 2);
+  });
+
+  testWidgets(
+    'the picker groups games and filters the supported player count',
+    (tester) async {
+      (GameMode, int)? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async => selected = await pickGame(context, 3),
+                child: const Text('打开目录'),
               ),
             ),
           ),
-        );
-        await tester.pump();
-        expect(find.text('好友牌桌'), findsOneWidget);
-        expect(find.text('创建房间'), findsOneWidget);
-        expect(find.text('加入房间'), findsWidgets);
-        await tester.tap(find.text('创建房间'));
-        await tester.pumpAndSettle();
-        expect(find.byType(SimpleDialogOption), findsNWidgets(5));
-        await tester.tap(find.byKey(const ValueKey(GameMode.mahjongFour)));
-        await tester.pumpAndSettle();
-        expect(created, GameMode.mahjongFour);
-        expect(tester.takeException(), isNull);
-      }
+        ),
+      );
+      await tester.tap(find.text('打开目录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, '麻将'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('四川麻将'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('血战到底'));
+      await tester.pumpAndSettle();
+      var send = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '发送游戏邀请'),
+      );
+      expect(send.onPressed, isNull);
+      await tester.tap(find.text('首位自摸'));
+      await tester.pumpAndSettle();
+      send = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '发送游戏邀请'),
+      );
+      expect(send.onPressed, isNotNull);
+      await tester.tap(find.text('发送游戏邀请'));
+      await tester.pumpAndSettle();
+      expect(selected, (GameMode.mahjongFirst, 3));
     },
   );
 

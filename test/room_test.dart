@@ -44,7 +44,7 @@ void main() {
   test(
     'three real clients play, reconnect, score, restart and close a room',
     () async {
-      final server = await RoomServer.open('阿杰');
+      final server = await RoomServer.open('阿杰', mode: GameMode.landlord);
       addTearDown(server.close);
       final host = await RoomClient.connect(
         invite: server.loopback,
@@ -157,7 +157,7 @@ void main() {
   test(
     'a disconnected guest who never confirms welcome does not take the last seat',
     () async {
-      final server = await RoomServer.open('房主');
+      final server = await RoomServer.open('房主', mode: GameMode.landlord);
       addTearDown(server.close);
       final host = await RoomClient.connect(
         invite: server.loopback,
@@ -196,7 +196,7 @@ void main() {
   test(
     'a stale command cannot play in a later turn and abandoned seats can be freed',
     () async {
-      final server = await RoomServer.open('房主');
+      final server = await RoomServer.open('房主', mode: GameMode.landlord);
       addTearDown(server.close);
       final host = await RoomClient.connect(
         invite: server.loopback,

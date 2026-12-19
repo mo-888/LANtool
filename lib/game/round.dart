@@ -6,12 +6,14 @@ import 'game_round.dart';
 export 'game_round.dart' show GameRuleException, RoundPhase;
 
 class LandlordRound implements CardRound {
-  LandlordRound({required int firstBidder, List<int> Function()? deckForDeal})
-    : _deckForDeal = deckForDeal ?? _shuffledDeck {
+  LandlordRound({int? firstBidder, List<int> Function()? deckForDeal})
+    : _deckForDeal = deckForDeal ?? _shuffledDeck,
+      _firstBidderOverride = firstBidder {
     _deal(firstBidder);
   }
 
   final List<int> Function() _deckForDeal;
+  final int? _firstBidderOverride;
   late List<List<int>> _hands;
   late List<int> _bottom;
   late List<int?> _bids;
@@ -25,6 +27,7 @@ class LandlordRound implements CardRound {
   int _highBid = 0;
   int? _highBidder;
   int _bidTurns = 0;
+  int _bidPasses = 0;
   int _passCount = 0;
   int _multiplier = 1;
   int? _winner;
@@ -65,7 +68,7 @@ class LandlordRound implements CardRound {
   static List<int> _shuffledDeck() =>
       List.generate(54, (id) => id)..shuffle(Random.secure());
 
-  void _deal(int firstBidder) {
+  void _deal(int? firstBidder) {
     final deck = _deckForDeal();
     if (deck.length != 54 ||
         deck.toSet().length != 54 ||
@@ -74,10 +77,11 @@ class LandlordRound implements CardRound {
     }
     _phase = RoundPhase.bidding;
     _dealNumber++;
-    _firstBidder = firstBidder;
-    _turn = firstBidder;
+    _firstBidder = firstBidder ?? Random.secure().nextInt(51) ~/ 17;
+    _turn = _firstBidder;
     _bids = List.filled(3, null);
     _bidTurns = 0;
+    _bidPasses = 0;
     _highBid = 0;
     _highBidder = null;
     _hands = [
@@ -99,16 +103,19 @@ class LandlordRound implements CardRound {
     if (value != 0) {
       _highBid = value;
       _highBidder = seat;
+      _bidPasses = 0;
+    } else {
+      _bidPasses++;
     }
-    if (value == 3 || (_bidTurns == 3 && _highBid != 0)) {
+    if (value == 3 || (_bidPasses == 2 && _highBid != 0)) {
       final landlord = _highBidder!;
       _landlord = landlord;
       _hands[landlord].addAll(_bottom);
       _hands[landlord].sort();
       _phase = RoundPhase.playing;
       _turn = landlord;
-    } else if (_bidTurns == 3) {
-      _deal((_firstBidder + 1) % 3);
+    } else if (_bidTurns == 3 && _highBid == 0) {
+      _deal(_firstBidderOverride == null ? null : (_firstBidder + 1) % 3);
     } else {
       _turn = (_turn + 1) % 3;
     }

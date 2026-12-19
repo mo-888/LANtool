@@ -1,6 +1,7 @@
 import '../game/cards.dart';
 import '../game/mahjong_view.dart';
 import '../game/mode.dart';
+import 'message.dart';
 
 enum TablePhase { lobby, bidding, playing, finished }
 
@@ -40,7 +41,15 @@ class RoomView {
     required this.phase,
     required this.turnVersion,
     required this.hostPaused,
-    this.mode = GameMode.landlord,
+    GameMode? mode = GameMode.landlord,
+    int? localMember,
+    this.members = const [],
+    this.seatMembers = const [],
+    this.proposal,
+    this.gameData,
+    this.nextStarter,
+    this.effect,
+    this.retiredSeats = const [],
     this.roundNumber = 0,
     this.dealNumber = 0,
     this.turn,
@@ -63,7 +72,9 @@ class RoomView {
     List<int?>? bids,
     List<int>? counts,
     List<int>? roundScores,
-  }) : seats = List.unmodifiable(seats),
+  }) : selectedMode = mode,
+       localMember = localMember ?? localSeat,
+       seats = List.unmodifiable(seats),
        hand = List.unmodifiable(hand),
        bottom = List.unmodifiable(bottom),
        lastCards = List.unmodifiable(lastCards),
@@ -81,7 +92,19 @@ class RoomView {
   final TablePhase phase;
   final int turnVersion;
   final bool hostPaused;
-  final GameMode mode;
+  final GameMode? selectedMode;
+  GameMode get mode => selectedMode!;
+  final int localMember;
+  final List<RoomMember> members;
+  final List<int?> seatMembers;
+  final int? proposal;
+  final Map<String, dynamic>? gameData;
+  final int? nextStarter;
+  final String? effect;
+  final List<int> retiredSeats;
+  int get onlineCount => members.where((member) => member.online).length;
+  bool get seated => localSeat >= 0;
+  bool get inTable => seated && phase != TablePhase.lobby;
   final int roundNumber;
   final int dealNumber;
   final int? turn;
@@ -105,9 +128,10 @@ class RoomView {
   final List<int> counts;
   final List<int> roundScores;
 
-  bool get isHost => localSeat == 0;
+  bool get isHost => localMember == 0;
   bool get active => phase == TablePhase.bidding || phase == TablePhase.playing;
   bool retired(int seat) =>
+      retiredSeats.contains(seat) ||
       finishOrder.contains(seat) ||
       (mahjong?.wins.any((win) => win.seat == seat) ?? false);
   bool get missingRequiredPlayer => seats.asMap().entries.any(
@@ -116,10 +140,11 @@ class RoomView {
         (entry.key == 0 || !retired(entry.key)),
   );
   bool get paused => active && (hostPaused || missingRequiredPlayer);
-  bool get myTurn => active && turn == localSeat && !paused;
+  bool get myTurn => seated && active && turn == localSeat && !paused;
   bool get canStart =>
       isHost &&
       phase == TablePhase.lobby &&
+      seats.isNotEmpty &&
       !hostPaused &&
       seats.every((seat) => seat?.connected == true && seat?.ready == true);
 
@@ -130,7 +155,15 @@ class RoomView {
     'phase': phase.name,
     'turnVersion': turnVersion,
     'hostPaused': hostPaused,
-    'mode': mode.name,
+    'mode': selectedMode?.name,
+    'member': localMember,
+    'members': [for (final member in members) member.toJson()],
+    'seatMembers': seatMembers,
+    'proposal': proposal,
+    'data': ?gameData,
+    'nextStarter': ?nextStarter,
+    'effect': ?effect,
+    if (retiredSeats.isNotEmpty) 'retired': retiredSeats,
     'roundNumber': roundNumber,
     'dealNumber': dealNumber,
     'turn': turn,
@@ -144,7 +177,8 @@ class RoomView {
     'winner': winner,
     'spring': spring,
     if (mahjong != null) 'mahjong': mahjong!.toJson(),
-    if (mode.isFast) ...{
+    if (selectedMode?.isFast == true ||
+        selectedMode?.category == GameCategory.cards) ...{
       'opening': opening,
       'finishOrder': finishOrder,
       'winningTeam': winningTeam,
@@ -171,7 +205,18 @@ class RoomView {
       phase: TablePhase.values.byName(json['phase'] as String),
       turnVersion: json['turnVersion'] as int,
       hostPaused: json['hostPaused'] as bool,
-      mode: GameMode.parse(json['mode']) ?? (throw const FormatException()),
+      mode: GameMode.parse(json['mode']),
+      localMember: json['member'] as int,
+      members: [
+        for (final item in json['members'] as List)
+          RoomMember.fromJson(item as Map<String, dynamic>),
+      ],
+      seatMembers: (json['seatMembers'] as List).cast<int?>(),
+      proposal: json['proposal'] as int?,
+      gameData: json['data'] as Map<String, dynamic>?,
+      nextStarter: json['nextStarter'] as int?,
+      effect: json['effect'] as String?,
+      retiredSeats: (json['retired'] as List?)?.cast<int>() ?? const [],
       roundNumber: json['roundNumber'] as int,
       dealNumber: json['dealNumber'] as int,
       turn: json['turn'] as int?,

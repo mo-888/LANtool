@@ -7,16 +7,20 @@ enum TileSuit {
   final String label;
 
   static const _numbers = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
-  static String labelFor(int kind) =>
-      '${_numbers[kind % 9]}${values[kind ~/ 9].label}';
+  static const _honors = ['东', '南', '西', '北', '中', '发', '白'];
+  static String labelFor(int kind) => isHonorKind(kind)
+      ? _honors[kind - 27]
+      : '${_numbers[kind % 9]}${values[kind ~/ 9].label}';
 }
 
 int tileKind(int tile) => tile ~/ 4;
-TileSuit tileSuit(int tile) => TileSuit.values[tile ~/ 36];
+bool isHonorKind(int kind) => kind >= 27 && kind < 34;
+TileSuit? tileSuit(int tile) =>
+    isHonorKind(tileKind(tile)) ? null : TileSuit.values[tile ~/ 36];
 
-enum MahjongStage { selectSuit, discard, claim }
+enum MahjongStage { exchange, selectSuit, discard, claim }
 
-enum MahjongAction { selectSuit, discard, peng, gang, hu, pass }
+enum MahjongAction { exchange, selectSuit, discard, peng, gang, hu, pass }
 
 enum MeldType {
   peng('碰'),
@@ -73,6 +77,8 @@ class MahjongView {
     required this.wins,
     required this.actions,
     required this.gangTiles,
+    this.guangdong = false,
+    this.exchangedSeats = const [],
     this.lastDiscard,
     this.lastDiscardSeat,
     this.drawnTile,
@@ -81,6 +87,8 @@ class MahjongView {
     this.robbingGang = false,
   });
 
+  final bool guangdong;
+  final List<int> exchangedSeats;
   final MahjongStage stage;
   final int wallCount;
   final List<TileSuit?> suits;
@@ -97,6 +105,8 @@ class MahjongView {
   final bool robbingGang;
 
   Map<String, Object?> toJson() => {
+    'guangdong': guangdong,
+    'exchangedSeats': exchangedSeats,
     'stage': stage.name,
     'wallCount': wallCount,
     'suits': suits.map((suit) => suit?.name).toList(),
@@ -116,6 +126,8 @@ class MahjongView {
   };
 
   factory MahjongView.fromJson(Map<String, dynamic> json) => MahjongView(
+    guangdong: json['guangdong'] as bool? ?? false,
+    exchangedSeats: (json['exchangedSeats'] as List?)?.cast<int>() ?? const [],
     stage: MahjongStage.values.byName(json['stage'] as String),
     wallCount: json['wallCount'] as int,
     suits: [

@@ -13,8 +13,8 @@ void main() {
         type: roomServiceType,
         port: 41234,
         hostAddresses: const ['fe80::42'],
-        attributes: const {
-          'v': '2',
+        attributes: {
+          'v': '$roomProtocolVersion',
           'game': 'mahjongFour',
           'id': 'ABCDEFGH',
           'host': '小林',

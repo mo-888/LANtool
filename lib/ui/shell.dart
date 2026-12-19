@@ -6,18 +6,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../game/mode.dart';
+import '../room/call.dart';
 import '../room/client.dart';
 import '../room/discovery.dart';
 import '../room/invite.dart';
+import '../room/message.dart';
 import '../room/server.dart';
 import '../room/view.dart';
 import 'background_music.dart';
+import 'call_panel.dart';
 import 'design.dart';
 import 'home.dart';
 import 'invitation.dart';
 import 'lobby.dart';
+import 'room_chat.dart';
 import 'table.dart';
+import 'table_effects.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -34,11 +38,17 @@ class _AppShellState extends State<AppShell> with WindowListener {
   final _address = TextEditingController();
   final _discovery = RoomDiscovery();
   final _music = BackgroundMusic();
+  final _sounds = TableSounds();
   late final StreamSubscription<void> _discoveryEvents;
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _roomEvents;
   RoomServer? _server;
   RoomClient? _client;
+  RoomCall? _call;
+  RoomView? _previousView;
+  bool _recording = false;
+  bool _chatOpen = false;
+  int _readMessage = 0;
   bool _busy = false;
   bool _foreground = true;
   bool _fullscreen = false;
@@ -49,9 +59,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
 
   bool get _inTable {
     final client = _client;
-    return client != null &&
-        client.endReason == null &&
-        client.view.phase != TablePhase.lobby;
+    return client != null && client.endReason == null && client.view.inTable;
   }
 
   bool get _mobile => Platform.isAndroid || Platform.isIOS;
@@ -75,6 +83,10 @@ class _AppShellState extends State<AppShell> with WindowListener {
     _lifecycle.dispose();
     if (!_mobile) windowManager.removeListener(this);
     unawaited(_music.dispose());
+    unawaited(_sounds.dispose());
+    final call = _call;
+    call?.removeListener(_onCallChanged);
+    unawaited(call?.close());
     _nickname.dispose();
     _address.dispose();
     unawaited(_discoveryEvents.cancel());
@@ -97,7 +109,11 @@ class _AppShellState extends State<AppShell> with WindowListener {
       return;
     }
     _server?.setHostPaused(!_foreground);
-    if (_server == null) _client?.setForeground(_foreground);
+    if (_server == null) _client?.setForeground(_foreground, disconnect: false);
+    if (!_foreground) {
+      _sounds.silence();
+      unawaited(_call?.leave());
+    }
     if (_foreground && _client == null) unawaited(_discovery.refresh());
     _syncMusic();
   }
@@ -119,9 +135,9 @@ class _AppShellState extends State<AppShell> with WindowListener {
     }
   }
 
-  Future<void> _create(GameMode mode) => _perform(() async {
+  Future<void> _create() => _perform(() async {
     final nickname = cleanNickname(_nickname.text);
-    final server = await RoomServer.open(nickname, mode: mode);
+    final server = await RoomServer.open(nickname);
     try {
       final client = await RoomClient.connect(
         invite: server.loopback,
@@ -152,21 +168,41 @@ class _AppShellState extends State<AppShell> with WindowListener {
       await client.close();
       return;
     }
-    client.setForeground(_foreground);
+    client.setForeground(_foreground, disconnect: false);
     _enter(client);
+    if (target.game case final game?) {
+      if (game == client.view.proposal &&
+          !client.view.active &&
+          client.view.phase == TablePhase.lobby) {
+        client.joinGame(game);
+      } else {
+        _showMessage('已进入房间。这条游戏邀请已经结束。');
+      }
+    }
   });
 
   void _enter(RoomClient client) {
     _client = client;
+    _previousView = client.view;
+    _readMessage = 0;
+    _call = RoomCall(client)..addListener(_onCallChanged);
     _roomEvents = client.changes.listen((_) {
       if (!mounted || _client != client) return;
       final notice = client.takeNotice();
       if (notice != null) _showMessage(notice);
+      if (!_inTable || _chatOpen) _markChatRead(client);
+      _sounds.update(
+        _previousView,
+        client.view,
+        audible: _foreground && _call?.joined != true && !_recording,
+      );
+      _previousView = client.view;
       _syncAdvertisement();
       _syncPresentation();
       setState(() {});
     });
     _syncAdvertisement();
+    _syncPresentation();
   }
 
   void _syncAdvertisement() {
@@ -176,13 +212,13 @@ class _AppShellState extends State<AppShell> with WindowListener {
         client != null &&
         client.connected &&
         !client.view.hostPaused &&
-        client.view.phase == TablePhase.lobby &&
-        client.view.seats.any((seat) => seat == null)) {
+        client.view.members.length < roomCapacity) {
       _discovery.advertise(
         roomId: server.roomId,
         port: server.port,
-        nickname: client.view.seats[0]!.nickname,
-        mode: client.view.mode,
+        nickname: client.view.members
+            .firstWhere((member) => member.id == 0)
+            .name,
       );
     } else {
       _discovery.advertise();
@@ -200,7 +236,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
       context,
     ).push<RoomInvite>(MaterialPageRoute(builder: (_) => const ScanPage()));
     if (mounted && invite != null) {
-      _address.text = invite.address;
+      _address.text = invite.shareLink;
       await _join(invite);
     }
   }
@@ -229,7 +265,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(isHost ? '结束房间？' : '离开房间？'),
-        content: Text(isHost ? '其他玩家会断开连接，房间积分将清空。' : '你将退出当前牌桌。'),
+        content: Text(isHost ? '其他成员会断开连接，房间记录将清空。' : '你将离开这间房。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -248,12 +284,19 @@ class _AppShellState extends State<AppShell> with WindowListener {
   Future<void> _leave() => _perform(() async {
     final client = _client;
     final server = _server;
+    final call = _call;
+    _call = null;
+    call?.removeListener(_onCallChanged);
     await _roomEvents?.cancel();
     _roomEvents = null;
     _server = null;
     _client = null;
+    _previousView = null;
+    _recording = false;
+    _sounds.silence();
     _syncAdvertisement();
     _syncPresentation();
+    await call?.close();
     await client?.close();
     await server?.close();
     unawaited(_discovery.refresh());
@@ -261,8 +304,110 @@ class _AppShellState extends State<AppShell> with WindowListener {
 
   void _syncMusic() {
     _music.update(
-      _inTable && _foreground && _musicOn ? _client!.view.mode : null,
+      _inTable &&
+              _foreground &&
+              _musicOn &&
+              _call?.joined != true &&
+              !_recording
+          ? _client!.view.mode
+          : null,
     );
+  }
+
+  void _markChatRead(RoomClient client) {
+    _readMessage = client.messages.lastOrNull?.id ?? 0;
+  }
+
+  void _onCallChanged() {
+    if (!mounted) return;
+    if (_call?.joined == true) _sounds.silence();
+    _syncMusic();
+    setState(() {});
+  }
+
+  Future<void> _openCall() async {
+    final call = _call;
+    if (call != null) {
+      await showRoomCall(context, call, recording: _recording);
+    }
+  }
+
+  Future<void> _copyGameLink(RoomClient client, int proposal) async {
+    final hostIp = client.view.isHost
+        ? (await localIpv4Addresses()).firstOrNull
+        : null;
+    if (!mounted || _client != client) return;
+    if (client.view.isHost && hostIp == null) {
+      _showMessage('找不到可分享的局域网地址。');
+      return;
+    }
+    await Clipboard.setData(
+      ClipboardData(text: client.gameInvite(proposal, ip: hostIp).shareLink),
+    );
+    if (mounted) _showMessage('已复制游戏邀请链接。');
+  }
+
+  Widget _chat(RoomClient client, {bool liveCallStatus = false}) {
+    Widget body() => RoomChat(
+      client: client,
+      inCall: _call?.joined == true || _call?.busy == true,
+      onCopyGame: (proposal) => _copyGameLink(client, proposal),
+      onVoiceRecordingChanged: (recording) {
+        if (!mounted || _client != client || recording == _recording) return;
+        _recording = recording;
+        if (recording) _sounds.silence();
+        _syncMusic();
+      },
+    );
+    final call = _call;
+    return liveCallStatus && call != null
+        ? ListenableBuilder(listenable: call, builder: (_, _) => body())
+        : body();
+  }
+
+  Future<void> _openChat(RoomClient client) async {
+    if (_chatOpen) return;
+    setState(() {
+      _chatOpen = true;
+      _markChatRead(client);
+    });
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 700, maxHeight: 650),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(9, 3, 9, 9),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const SizedBox(width: 7),
+                      const Expanded(
+                        child: Text(
+                          '房间聊天',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '关闭房间聊天',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                  Expanded(child: _chat(client, liveCallStatus: true)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _chatOpen = false);
+    }
   }
 
   void _syncPresentation() {
@@ -426,13 +571,13 @@ class _AppShellState extends State<AppShell> with WindowListener {
         ),
       );
     }
-    if (client.view.phase == TablePhase.lobby) {
+    if (!client.view.inTable) {
       return LobbyPage(
-        view: client.view,
-        connected: client.connected,
+        client: client,
+        chat: _chat(client),
         onInvite: _showInvite,
-        onStart: client.startRound,
-        onReady: client.setReady,
+        onCall: _openCall,
+        onCopyGame: (proposal) => _copyGameLink(client, proposal),
       );
     }
     return TablePage(
@@ -442,6 +587,12 @@ class _AppShellState extends State<AppShell> with WindowListener {
       onPlay: client.play,
       onReset: client.resetRound,
       onMahjong: client.mahjong,
+      onExchange: client.exchange,
+      onAction: client.act,
+      onChat: () => _openChat(client),
+      onCall: _openCall,
+      inCall: _call?.joined == true,
+      unread: (client.messages.lastOrNull?.id ?? 0) > _readMessage,
       onLeave: _busy ? null : _confirmLeave,
       fullscreen: _fullscreen,
       onToggleFullscreen: _toggleFullscreen,

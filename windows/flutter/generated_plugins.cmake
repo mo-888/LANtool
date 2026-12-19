@@ -5,6 +5,9 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
   bonsoir_windows
+  file_selector_windows
+  flutter_webrtc
+  record_windows
   screen_retriever_windows
   window_manager
 )

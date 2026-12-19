@@ -4,7 +4,7 @@ import 'cards.dart';
 import 'game_round.dart';
 import 'mode.dart';
 
-const _threePlayerExcluded = {47, 49, 50, 51};
+const _threePlayerExcluded = {44, 49, 50, 51};
 List<int> fastDeck(int seats) => [
   for (var id = 0; id < smallJoker; id++)
     if (seats == 4 || !_threePlayerExcluded.contains(id)) id,
@@ -88,10 +88,14 @@ List<int> suggestFastPlay(
   List<int> hand,
   Combination? against, {
   bool opening = false,
+  bool nextHasOne = false,
 }) {
   if (hand.isEmpty) return [];
   bool legal(List<int> cards) =>
       (!opening || cards.contains(0)) &&
+      (!nextHasOne ||
+          cards.length != 1 ||
+          cardRank(cards.single) == cardRank(hand.last)) &&
       fastCombination(
             cards,
             finishing: cards.length == hand.length,
@@ -102,6 +106,7 @@ List<int> suggestFastPlay(
   if (opening) return hand.contains(0) ? [0] : [];
   final groups = groupCardsByRank(hand);
   if (against == null) {
+    if (nextHasOne) return [hand.last];
     return [
       groups.values
           .firstWhere(
@@ -110,6 +115,9 @@ List<int> suggestFastPlay(
           )
           .first,
     ];
+  }
+  if (nextHasOne && against.kind == ComboKind.single && legal([hand.last])) {
+    return [hand.last];
   }
   final (copies, length, attachments) = switch (against.kind) {
     ComboKind.single => (1, 1, 0),
@@ -144,7 +152,13 @@ List<int> suggestFastPlay(
 }
 
 class FastRound implements CardRound {
-  FastRound({required this.seats, List<int>? deck}) {
+  FastRound({
+    required this.seats,
+    List<int>? deck,
+    this.ranking = true,
+    this.reportSingle = false,
+    int? first,
+  }) {
     if (seats != 3 && seats != 4) throw ArgumentError.value(seats, 'seats');
     final expected = fastDeck(seats);
     final shuffled = deck ?? (expected.toList()..shuffle(Random.secure()));
@@ -158,16 +172,19 @@ class FastRound implements CardRound {
       for (var seat = 0; seat < seats; seat++)
         shuffled.sublist(seat * perSeat, (seat + 1) * perSeat)..sort(),
     ];
-    _turn = _hands.indexWhere((hand) => hand.contains(0));
+    _turn = first ?? _hands.indexWhere((hand) => hand.contains(0));
+    _opening = first == null;
     _scores = List.filled(seats, 0);
   }
 
   final int seats;
+  final bool ranking;
+  final bool reportSingle;
   late final List<List<int>> _hands;
   late final List<int> _scores;
   late int _turn;
   RoundPhase _phase = RoundPhase.playing;
-  bool _opening = true;
+  late bool _opening;
   int? _winningTeam;
   bool _doubleShutout = false;
   int? _lastPlayer;
@@ -216,6 +233,12 @@ class FastRound implements CardRound {
     if (_opening && !cards.contains(0)) {
       throw const GameRuleException('第一手必须带黑桃 3。');
     }
+    if (reportSingle &&
+        cards.length == 1 &&
+        _hands[_nextActive(seat)].length == 1 &&
+        cardRank(cards.single) != cardRank(_hands[seat].last)) {
+      throw const GameRuleException('下家报单，出单张时须出手里最大的单牌。');
+    }
     final shape = fastCombination(
       cards,
       finishing: cards.length == _hands[seat].length,
@@ -242,7 +265,11 @@ class FastRound implements CardRound {
   void _pass(int seat) {
     final last = _lastPlayer;
     if (last == null) throw const GameRuleException('你需要领出一手牌。');
-    if (suggestFastPlay(_hands[seat], _lastCombination).isNotEmpty) {
+    if (suggestFastPlay(
+      _hands[seat],
+      _lastCombination,
+      nextHasOne: reportSingle && _hands[_nextActive(seat)].length == 1,
+    ).isNotEmpty) {
       throw const GameRuleException('有牌能压过上一手，必须出牌。');
     }
     _trickPasses.add(seat);
@@ -273,7 +300,16 @@ class FastRound implements CardRound {
   }
 
   void _settleIfFinished(int seat) {
-    if (seats == 3) {
+    if (seats == 3 && !ranking) {
+      final dealt = fastDeck(seats).length ~/ seats;
+      for (var i = 0; i < seats; i++) {
+        if (i == seat) continue;
+        final count = _hands[i].length;
+        final penalty = count == dealt ? count * 2 : count;
+        _scores[i] = -penalty;
+        _scores[seat] += penalty;
+      }
+    } else if (seats == 3) {
       if (_finishOrder.length != 2) return;
       _finishOrder.add(_nextActive(seat));
       _scores[_finishOrder.first] = 2;

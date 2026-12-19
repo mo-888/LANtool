@@ -23,3 +23,10 @@ abstract interface class CardRound implements GameRound {
   List<int> get lastCards;
   List<int> get trickPasses;
 }
+
+abstract interface class InteractiveRound implements GameRound {
+  void act(int seat, String action, Map<String, dynamic> arguments);
+  Map<String, dynamic> viewFor(int seat);
+  int? get winner;
+  String? get effect;
+}

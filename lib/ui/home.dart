@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../game/mode.dart';
 import '../room/discovery.dart';
 import 'design.dart';
 
@@ -29,7 +28,7 @@ class HomePage extends StatelessWidget {
   final bool searchUnavailable;
   final bool joining;
   final bool canScan;
-  final ValueChanged<GameMode> onCreate;
+  final VoidCallback onCreate;
   final VoidCallback onJoin;
   final VoidCallback onScan;
   final VoidCallback onRefresh;
@@ -53,14 +52,7 @@ class HomePage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _Hero(
-                  onCreate: joining
-                      ? null
-                      : () async {
-                          final mode = await _pickGame(context);
-                          if (context.mounted && mode != null) onCreate(mode);
-                        },
-                ),
+                _Hero(onCreate: joining ? null : onCreate),
                 const SizedBox(height: 18),
                 if (wide)
                   Row(
@@ -146,7 +138,7 @@ class HomePage extends StatelessWidget {
             contentPadding: const EdgeInsets.symmetric(horizontal: 8),
             leading: const Icon(Icons.style_outlined, color: lime),
             title: Text(
-              '${room.mode.label} · ${room.mode.seats} 人',
+              room.mode?.label ?? '${room.host}的房间',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -182,10 +174,10 @@ class HomePage extends StatelessWidget {
           controller: address,
           textInputAction: TextInputAction.go,
           autocorrect: false,
-          inputFormatters: [LengthLimitingTextInputFormatter(64)],
+          inputFormatters: [LengthLimitingTextInputFormatter(100)],
           decoration: const InputDecoration(
             labelText: '房间地址',
-            hintText: '192.168.1.8:49160',
+            hintText: '房间地址或游戏邀请链接',
           ),
           onSubmitted: joining ? null : (_) => onJoin(),
         ),
@@ -212,49 +204,6 @@ class HomePage extends StatelessWidget {
     ),
   );
 }
-
-Future<GameMode?> _pickGame(BuildContext context) => showDialog<GameMode>(
-  context: context,
-  builder: (context) => SimpleDialog(
-    title: const Text('选择玩法'),
-    children: [
-      for (final title in ['斗地主', '跑得快', '川麻']) ...[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 2),
-          child: Text(
-            title,
-            style: const TextStyle(color: muted, fontSize: 12),
-          ),
-        ),
-        for (final mode in GameMode.values.where((mode) => mode.title == title))
-          SimpleDialogOption(
-            key: ValueKey(mode),
-            onPressed: () => Navigator.pop(context, mode),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  mode.isMahjong
-                      ? Icons.grid_view_rounded
-                      : Icons.style_rounded,
-                  size: 19,
-                  color: lime,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    mode.variant,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Text('${mode.seats} 人', style: const TextStyle(color: muted)),
-              ],
-            ),
-          ),
-      ],
-    ],
-  ),
-);
 
 class _Hero extends StatelessWidget {
   const _Hero({this.onCreate});
@@ -296,12 +245,6 @@ class _Hero extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const StatusPill(
-                    label: '3–4 人联机',
-                    color: lime,
-                    icon: Icons.groups_outlined,
-                  ),
-                  const SizedBox(height: 11),
                   Text(
                     '好友牌桌',
                     style: TextStyle(
@@ -316,7 +259,7 @@ class _Hero extends StatelessWidget {
                   SizedBox(
                     width: compact ? (bounds.maxWidth < 320 ? 153 : 178) : null,
                     child: const Text(
-                      '斗地主、跑得快、川麻。连上同一个 Wi-Fi 就能开桌。',
+                      '连接同一 Wi-Fi，就能聊天、通话、分享文件或开一桌。',
                       style: TextStyle(
                         color: Color(0xFFD5E0D4),
                         fontSize: 14,
