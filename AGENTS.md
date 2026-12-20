@@ -2,11 +2,12 @@
 
 ## 项目入口
 
-LANtool 是 Flutter 局域网应用。每台设备可作为房主运行房间服务，也可作为客户端加入。房间支持独立聊天、按需下载附件、实时通话和棋牌桌游。先入房，再由房主邀请成员入座。0.3.1 包含 17 款游戏、21 种玩法，联机协议为 v4。
+LANtool 是 Flutter 局域网应用。每台设备可作为房主运行房间服务，也可作为客户端加入。房间支持独立聊天、按需下载附件、实时通话和棋牌桌游。先入房，再由房主邀请成员入座。
 
-- 给玩家的安装、使用、排障及构建说明。 [README.md](README.md)
+- 面向用户的长期项目说明，包含下载、安装、使用及排障。 [README.md](README.md)
 - 游戏的当前人数、流程、出牌和计分说明。 [规则目录](docs/game-rules/README.md)
 - Dart SDK 约束、依赖、版本号和应用资源声明。 [pubspec.yaml](pubspec.yaml)
+- 提交后的多平台打包、验证和版本发布。 [package.yml](.github/workflows/package.yml)
 - 素材的上游项目、授权和映射。 [ATTRIBUTION.txt](assets/music/ATTRIBUTION.txt)
 
 ## 代码地图
@@ -50,7 +51,7 @@ LANtool 是 Flutter 局域网应用。每台设备可作为房主运行房间服
 5. 文本和附件元数据走 WebSocket，附件内容走同一端口的 HTTP `/attachments`，以房间成员凭据认证。房主暂存附件，接收方点播放或保存才请求内容。实时通话的信令走房间连接，媒体由局域网 WebRTC 对等传输。
 6. 客户端用座位凭据重连。必要玩家断开时牌局暂停，恢复后继续。服务端在终局更新房间累计分，房主随后可重置本局。关闭房间释放连接及临时附件。
 
-出现联机问题时先核对 [roomProtocolVersion](lib/room/invite.dart)、房间地址、邀请编号、成员与座位映射，随后检查命令的 `seq`、`turnVersion` 和对应规则引擎。若改动让新旧快照或动作不再兼容，同步更新握手和发现使用的协议版本，并在 README 说明适用的客户端版本。
+出现联机问题时先核对房间协议版本、房间地址、邀请编号、成员与座位映射，随后检查命令的 `seq`、`turnVersion` 和对应规则引擎。若改动让新旧快照或动作不再兼容，同步更新握手和发现使用的协议版本，并在版本发布说明中注明联机兼容性。 [invite.dart](lib/room/invite.dart)
 
 ## 修改与验收
 
@@ -59,10 +60,10 @@ LANtool 是 Flutter 局域网应用。每台设备可作为房主运行房间服
 - 规则、协议和状态同步改动要从普通房间的「创建 → 邀请 → 入座 → 开局」路径验证。固定玩法的测试房可用于定位问题，普通房间用例负责验证真实入口。 [free_room_test.dart](test/free_room_test.dart) · [room_test.dart](test/room_test.dart)
 - 附件或通话改动要核对真实连接上的授权、按需下载、断开和重新加入。同房局内聊天复用房间聊天。 [room_chat_test.dart](test/room_chat_test.dart) · [free_room_test.dart](test/free_room_test.dart)
 - 运行静态检查、相关测试和全量测试。涉及平台能力时，说明测试的平台、版本和实际验证的操作。操作系统构建、自动化测试、双端真机体验分别记录。
-- 提交前用 `git diff --check` 和 `git status --short` 审查范围。源码、规则和必要资源进入版本库。 `dist/`、`build/`、本地验收资料以及设备签名凭据留在本地。
+- 提交前用 `git diff --check` 和 `git status --short` 审查范围。源码、规则和必要资源进入版本库。`dist/`、`build/`、本地验收资料及签名凭据放在版本库外。
 
 ```bash
-flutter pub get
+flutter pub get --enforce-lockfile
 dart analyze lib test
 flutter test test/climbing_test.dart test/mahjong_test.dart test/free_room_test.dart test/room_test.dart test/ui_test.dart
 flutter test
@@ -70,3 +71,10 @@ git diff --check
 ```
 
 设备和平台构建命令见使用说明。房间自动发现、摄像头、麦克风等依赖系统权限的流程还需要在目标设备上实际验证。 [构建与排障](README.md)
+
+## 自动打包与版本发布
+
+- 推送 `main` 或手动运行工作流时，先检查依赖锁文件、静态分析和测试，再并行构建五个平台。到运行详情的 **Artifacts** 下载产物。
+- 发布版本时更新 `pubspec.yaml` 的版本和构建号，推送 `v<版本号>` 标签。标签须与 `+` 前的版本一致。五个平台通过后，工作流自动创建 Release 并附上产物。版本变更和兼容性说明写在该 Release。
+- Android CI 使用 `ANDROID_KEYSTORE_BASE64` 和 `ANDROID_KEYSTORE_PASSWORD` 两个仓库机密。密钥别名为 `lantool`，证书需沿用才能覆盖升级。本机有 `android/key.properties` 时用其 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，默认采用调试签名。
+- macOS 工作流生成临时签名的通用 DMG。iOS/iPadOS 工作流生成未签名 Xcode 归档，真机分发使用在 Xcode 配好 Apple 签名后导出的 IPA。
