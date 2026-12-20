@@ -147,7 +147,7 @@ jobs:
         run: |
           flutter build macos --release --no-pub
           app=build/macos/Build/Products/Release/lantool.app
-          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/lantool"
+          lipo "$app/Contents/MacOS/lantool" -verify_arch x86_64 arm64
           codesign --verify --deep --strict "$app"
           stage="$RUNNER_TEMP/lantool-dmg"
           mkdir "$stage"
