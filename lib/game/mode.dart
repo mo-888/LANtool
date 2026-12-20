@@ -16,8 +16,8 @@ enum GameMode {
   climb(GameCategory.cards, '争上游', '四人单副牌', 4),
   doubleRun(GameCategory.cards, '双扣', '温州普通双扣', 4),
   guandan(GameCategory.cards, '掼蛋', '四人对家', 4),
-  banzi(GameCategory.cards, '板子', '三人板子炮', 3),
-  banziFour(GameCategory.cards, '板子', '四人板子炮', 4),
+  banzi(GameCategory.cards, '板子炮', '三人上中下游', 3),
+  banziFour(GameCategory.cards, '板子炮', '四人包牌与组队', 4),
   goldenFlower(GameCategory.cards, '炸金花', '明暗注', 6, minSeats: 2),
   texas(GameCategory.cards, '德州扑克', '无限注', 10, minSeats: 2),
   blackjack(
@@ -31,7 +31,6 @@ enum GameMode {
   niuniu(GameCategory.cards, '牛牛', '庄闲比牌', 6, minSeats: 2),
   threeDukes(GameCategory.cards, '三公', '庄闲比牌', 6, minSeats: 2),
   mahjongThree(GameCategory.mahjong, '四川麻将', '三人自摸血战', 3),
-  mahjongFirst(GameCategory.mahjong, '四川麻将', '首位自摸', 3),
   mahjongFour(GameCategory.mahjong, '四川麻将', '血战到底', 4),
   guangdong(GameCategory.mahjong, '广东麻将', '推倒胡', 4),
   gomoku(GameCategory.board, '五子棋', '自由五子棋', 2),

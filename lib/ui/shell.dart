@@ -587,7 +587,6 @@ class _AppShellState extends State<AppShell> with WindowListener {
       onPlay: client.play,
       onReset: client.resetRound,
       onMahjong: client.mahjong,
-      onExchange: client.exchange,
       onAction: client.act,
       onChat: () => _openChat(client),
       onCall: _openCall,

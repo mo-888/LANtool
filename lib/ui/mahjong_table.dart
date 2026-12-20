@@ -11,10 +11,6 @@ String mahjongTableStatus(RoomView view) {
   final table = view.mahjong!;
   if (view.retired(view.localSeat)) return '你已胡牌，等待其他玩家结算';
   return switch (table.stage) {
-    MahjongStage.exchange =>
-      table.actions.contains(MahjongAction.exchange)
-          ? '选择同一门的三张麻将牌'
-          : '等待其他玩家换三张',
     MahjongStage.selectSuit =>
       table.actions.contains(MahjongAction.selectSuit)
           ? '选择定缺的花色'
@@ -232,11 +228,9 @@ class MahjongHand extends StatelessWidget {
     required this.selected,
     required this.onTile,
     required this.compact,
-    this.exchanging = const {},
   });
   final RoomView view;
   final int? selected;
-  final Set<int> exchanging;
   final ValueChanged<int>? onTile;
   final bool compact;
 
@@ -286,10 +280,7 @@ class MahjongHand extends StatelessWidget {
                                 : tile == drawn
                                 ? 5
                                 : gap,
-                            bottom:
-                                tile == selected || exchanging.contains(tile)
-                                ? 8
-                                : 0,
+                            bottom: tile == selected ? 8 : 0,
                           ),
                           child: TileFace(
                             key: ValueKey(tile),
@@ -297,8 +288,7 @@ class MahjongHand extends StatelessWidget {
                             width: width,
                             isMissing:
                                 missing != null && tileSuit(tile) == missing,
-                            selected:
-                                tile == selected || exchanging.contains(tile),
+                            selected: tile == selected,
                             onTap:
                                 onTile == null ||
                                     (mustDiscardMissing &&

@@ -1,7 +1,28 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lantool/game/game_round.dart';
 import 'package:lantool/game/mahjong.dart';
 import 'package:lantool/game/mahjong_view.dart';
+
+class _Dice implements Random {
+  _Dice(this.faces);
+
+  final List<int> faces;
+  int used = 0;
+
+  @override
+  int nextInt(int max) {
+    expect(max, 6);
+    return faces[used++] - 1;
+  }
+
+  @override
+  bool nextBool() => throw UnimplementedError();
+
+  @override
+  double nextDouble() => throw UnimplementedError();
+}
 
 List<int> _deck(List<List<int>> hands, List<int> draws) {
   final prefix = [...hands.expand((hand) => hand), ...draws];
@@ -223,56 +244,54 @@ void main() {
 
   for (final seats in [3, 4]) {
     test(
-      '$seats seats exchange three physical tiles of one suit simultaneously',
+      '$seats seats roll for dealer, retry ties and select suits with the dealt hand',
       () {
+        final dice = _Dice([
+          6,
+          4,
+          1,
+          1,
+          5,
+          5,
+          if (seats == 4) ...[2, 3],
+          2,
+          2,
+          3,
+          3,
+        ]);
         final round = MahjongRound(
           seats: seats,
-          dealer: 0,
-          exchange: true,
+          random: dice,
           deck: List.generate(108, (n) => n),
         );
-        final initial = [for (var i = 0; i < seats; i++) round.hand(i)];
-        final outgoing = [for (final hand in initial) hand.take(3).toList()];
-        for (final invalid in [
-          [0, 1],
-          [0, 0, 1],
-          [0, 1, seats * 13],
-          [0, 1, 107],
-        ]) {
-          expect(
-            () => round.act(0, MahjongAction.exchange, null, tiles: invalid),
-            throwsA(isA<GameRuleException>()),
-          );
+        expect(dice.used, 2 * (seats + 2));
+        expect(round.turn, 2);
+        expect(round.nextDealer, 2);
+        for (var seat = 0; seat < seats; seat++) {
+          expect(round.handCount(seat), seat == 2 ? 14 : 13);
+          final opening = MahjongView.fromJson(round.viewFor(seat).toJson());
+          expect(opening.stage, MahjongStage.selectSuit);
+          expect(opening.actions, {MahjongAction.selectSuit});
+          expect(opening.drawnTile, isNull);
         }
-        for (var i = 0; i < seats; i++) {
-          expect(round.viewFor(i).stage, MahjongStage.exchange);
-          round.act(i, MahjongAction.exchange, null, tiles: outgoing[i]);
-          if (i < seats - 1) {
-            expect(round.hand(i), initial[i]);
-            expect(round.viewFor(i).actions, isEmpty);
-            final remote = MahjongView.fromJson(
-              round.viewFor(seats - 1).toJson(),
-            );
-            expect(remote.exchangedSeats, [for (var n = 0; n <= i; n++) n]);
-          }
-        }
-        final offset = List.generate(
-          seats,
-          (n) => n,
-        ).singleWhere((i) => round.hand(i).contains(outgoing[0].first));
-        expect(offset, isNot(0));
-        for (var i = 0; i < seats; i++) {
-          expect(
-            round.hand(i),
-            unorderedEquals([
-              ...initial[i].where((id) => !outgoing[i].contains(id)),
-              ...outgoing[(i - offset) % seats],
-            ]),
-          );
-          expect(round.viewFor(i).actions, {MahjongAction.selectSuit});
-        }
+        final initial = [
+          for (var seat = 0; seat < seats; seat++) round.hand(seat),
+        ];
         _choose(round, List.filled(seats, b));
-        expect(round.viewFor(0).stage, MahjongStage.discard);
+        expect(round.viewFor(2).stage, MahjongStage.discard);
+        expect(round.viewFor(2).drawnTile, seats * 13);
+        expect([
+          for (var seat = 0; seat < seats; seat++) round.hand(seat),
+        ], initial);
+        expect(
+          MahjongRound(
+            seats: seats,
+            dealer: 1,
+            deck: List.generate(108, (n) => n),
+            random: _Dice([]),
+          ).turn,
+          1,
+        );
       },
     );
   }

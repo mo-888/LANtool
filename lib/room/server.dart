@@ -381,7 +381,7 @@ class RoomServer {
         }
         final mode = _mode!;
         final players = _seats.length;
-        _game = switch (mode) {
+        final game = switch (mode) {
           GameMode.landlord => LandlordRound(
             firstBidder: _fixed ? _roundNumber % 3 : null,
           ),
@@ -393,12 +393,14 @@ class RoomServer {
             reportSingle: !_fixed,
             first: mode == GameMode.fastThree && !_fixed ? _nextStarter : null,
           ),
+          GameMode.guangdong => MahjongRound(
+            seats: players,
+            dealer: _nextStarter ?? (_fixed ? 0 : null),
+            guangdong: true,
+          ),
           _ when mode.isMahjong => MahjongRound(
             seats: players,
-            dealer: _nextStarter ?? (_fixed ? 0 : _random.nextInt(players)),
-            exchange: !_fixed && mode != GameMode.guangdong,
-            guangdong: mode == GameMode.guangdong,
-            firstSelfDraw: mode == GameMode.mahjongFirst,
+            dealer: _nextStarter,
           ),
           _ when mode.isClimbing => ClimbingRound(
             mode,
@@ -416,9 +418,11 @@ class RoomServer {
           GameMode.sanguosha => SanguoshaRound(seats: players),
           _ => throw StateError('No engine for ${mode.name}'),
         };
+        _game = game;
         _effect = mode.isBoard || mode == GameMode.sanguosha ? null : 'deal';
         _roundNumber++;
         _turnVersion++;
+        _settleIfFinished(game);
       case 'bid' || 'play' || 'mahjong' || 'act':
         _gameCommand(id, seat, message);
       case 'reset':
@@ -506,20 +510,8 @@ class RoomServer {
         if (action == null || (value != null && value is! int)) {
           throw const FormatException();
         }
-        final tiles = message['tiles'];
-        if (tiles != null &&
-            (tiles is! List ||
-                tiles.length != 3 ||
-                tiles.any((tile) => tile is! int))) {
-          throw const FormatException();
-        }
         final previous = round.actionVersion;
-        round.act(
-          seat,
-          action,
-          value as int?,
-          tiles: (tiles as List?)?.cast<int>(),
-        );
+        round.act(seat, action, value as int?);
         if (previous != round.actionVersion) {
           _effect = round.effect;
           _turnVersion++;
@@ -570,24 +562,29 @@ class RoomServer {
       default:
         throw const RoomException('这次操作与当前玩法不符。');
     }
-    if (game.phase == RoundPhase.finished) {
-      _nextStarter = switch (game) {
-        MahjongRound round => round.nextDealer,
-        FastRound round => round.winner,
-        BoardRound round => (round.firstSeat + 1) % _seats.length,
-        ComparisonRound round =>
-          _mode == GameMode.goldenFlower
-              ? round.winner ?? round.dealer
-              : (round.dealer + 1) % _seats.length,
-        _ => null,
-      };
-      for (var i = 0; i < _seats.length; i++) {
-        _scores.update(
-          (_mode!, _seats[i]!),
-          (value) => value + game.scores[i],
-          ifAbsent: () => game.scores[i],
-        );
-      }
+    _settleIfFinished(game);
+  }
+
+  void _settleIfFinished(GameRound game) {
+    if (game.phase != RoundPhase.finished) return;
+    _nextStarter = switch (game) {
+      MahjongRound round => round.nextDealer,
+      FastRound round => round.winner,
+      BoardRound round => (round.firstSeat + 1) % _seats.length,
+      ComparisonRound round =>
+        _mode == GameMode.goldenFlower
+            ? round.winner ?? round.dealer
+            : (round.dealer + 1) % _seats.length,
+      _ => null,
+    };
+    final scores = game.scores;
+    for (var i = 0; i < _seats.length; i++) {
+      final points = scores[i];
+      _scores.update(
+        (_mode!, _seats[i]!),
+        (value) => value + points,
+        ifAbsent: () => points,
+      );
     }
   }
 

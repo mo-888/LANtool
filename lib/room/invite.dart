@@ -1,6 +1,6 @@
 import 'dart:io';
 
-const roomProtocolVersion = 3;
+const roomProtocolVersion = 4;
 const roomServiceType = '_lantool._tcp';
 final _ipv4 = RegExp(r'^[0-9]{1,3}(\.[0-9]{1,3}){3}$');
 final _roomCode = RegExp(r'^[a-zA-Z0-9]{8}$');

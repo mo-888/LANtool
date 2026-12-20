@@ -424,15 +424,32 @@ void main() {
     expect(captured.reduce((a, b) => a + b), 52 - r.handCount(3));
     expect(r.scores, [1, -1, 1, -1]);
   });
-  test('三人板子随机首出覆盖、无叫牌、上下游和下游续局首出', () {
-    final r = ClimbingRound(GameMode.banzi, first: 2, deck: deal(52));
+  test('三人板子炮去黑桃 3 发完 51 张，按上中下游结算和续局', () {
+    final allRanks = [
+      1,
+      5,
+      9,
+      13,
+      17,
+      for (var card = 4; card < 52; card += 4) card,
+    ];
+    final deck = [
+      ...allRanks,
+      for (var card = 0; card < 52; card++)
+        if (!allRanks.contains(card)) card,
+    ];
+    final r = ClimbingRound(GameMode.banzi, first: 2, deck: deck);
     expect(r.phase, RoundPhase.playing);
     expect(r.turn, 2);
-    expect([for (int s = 0; s < 3; s++) r.handCount(s)], [13, 13, 13]);
+    expect([for (int s = 0; s < 3; s++) r.handCount(s)], [17, 17, 17]);
+    expect(r.hand(0), unorderedEquals(allRanks));
+    expect([
+      for (var seat = 0; seat < 3; seat++) ...r.hand(seat),
+    ], unorderedEquals(deck.where((card) => card != 0)));
     finishByLeading(r);
     expect(view(r)['finishOrder'], [2, 0, 1]);
     expect(r.scores, [0, -1, 1]);
-    final next = ClimbingRound(GameMode.banzi, previous: r, deck: deal(52));
+    final next = ClimbingRound(GameMode.banzi, previous: r, deck: deck);
     expect(next.turn, 1);
   });
 }

@@ -145,25 +145,21 @@ class MahjongRound implements GameRound {
     int? dealer,
     List<int>? deck,
     this.guangdong = false,
-    this.firstSelfDraw = false,
-    bool exchange = false,
+    Random? random,
   }) {
     if ((seats != 3 && seats != 4) ||
         (guangdong && seats != 4) ||
         (dealer != null && (dealer < 0 || dealer >= seats))) {
       throw ArgumentError('Invalid Mahjong seating.');
     }
-    final random = Random.secure();
-    _turn = dealer ?? random.nextInt(seats);
+    final rng = random ?? Random.secure();
+    _turn =
+        dealer ?? (guangdong ? rng.nextInt(seats) : _rollDealer(seats, rng));
     _nextDealer = _turn;
-    _stage = guangdong
-        ? MahjongStage.discard
-        : exchange
-        ? MahjongStage.exchange
-        : MahjongStage.selectSuit;
+    _stage = guangdong ? MahjongStage.discard : MahjongStage.selectSuit;
     final size = guangdong ? 136 : 108;
     final shuffled =
-        deck ?? (List.generate(size, (tile) => tile)..shuffle(random));
+        deck ?? (List.generate(size, (tile) => tile)..shuffle(rng));
     if (shuffled.length != size ||
         shuffled.toSet().length != size ||
         shuffled.any((tile) => tile < 0 || tile >= size)) {
@@ -185,8 +181,6 @@ class MahjongRound implements GameRound {
 
   final int seats;
   final bool guangdong;
-  final bool firstSelfDraw;
-  final _exchanges = <int, List<int>>{};
   late int _nextDealer;
   int get nextDealer => _nextDealer;
   String? _effect;
@@ -231,7 +225,6 @@ class MahjongRound implements GameRound {
   MahjongView viewFor(int seat) => MahjongView(
     stage: _stage,
     guangdong: guangdong,
-    exchangedSeats: List.unmodifiable(_exchanges.keys),
     wallCount: _wall.length,
     suits: [
       for (var i = 0; i < seats; i++)
@@ -266,8 +259,6 @@ class MahjongRound implements GameRound {
   Set<MahjongAction> _actionsFor(int seat) {
     if (_phase == RoundPhase.finished || _retired.contains(seat)) return {};
     switch (_stage) {
-      case MahjongStage.exchange:
-        return _exchanges.containsKey(seat) ? {} : {MahjongAction.exchange};
       case MahjongStage.selectSuit:
         return _suits[seat] == null ? {MahjongAction.selectSuit} : {};
       case MahjongStage.claim:
@@ -338,7 +329,7 @@ class MahjongRound implements GameRound {
     );
   }
 
-  void act(int seat, MahjongAction action, int? value, {List<int>? tiles}) {
+  void act(int seat, MahjongAction action, int? value) {
     if (seat < 0 || seat >= seats) throw const GameRuleException('座位无效。');
     if (!_actionsFor(seat).contains(action)) {
       throw const GameRuleException('当前不能进行这个操作。');
@@ -349,29 +340,6 @@ class MahjongRound implements GameRound {
       return;
     }
     switch (action) {
-      case MahjongAction.exchange:
-        if (tiles == null ||
-            tiles.length != 3 ||
-            tiles.toSet().length != 3 ||
-            !tiles.every(_hands[seat].contains) ||
-            tiles.map(tileSuit).toSet().length != 1) {
-          throw const GameRuleException('请选择手中同一花色的三张牌。');
-        }
-        _exchanges[seat] = List.of(tiles);
-        if (_exchanges.length == seats) {
-          final offset = 1 + Random.secure().nextInt(seats - 1);
-          for (var i = 0; i < seats; i++) {
-            final incoming = _exchanges[(i - offset) % seats]!;
-            _hands[i].removeWhere(_exchanges[i]!.contains);
-            _hands[i].addAll(incoming);
-            _hands[i].sort();
-            if (i == _turn && _exchanges[i]!.contains(_drawnTile)) {
-              _drawnTile = incoming.last;
-            }
-          }
-          _stage = MahjongStage.selectSuit;
-          _actionVersion++;
-        }
       case MahjongAction.selectSuit:
         if (value == null || value < 0 || value >= TileSuit.values.length) {
           throw const GameRuleException('请选择要定缺的花色。');
@@ -545,7 +513,7 @@ class MahjongRound implements GameRound {
   }
 
   void _advanceAfterWin(int seat) {
-    if (guangdong || firstSelfDraw || _live.length <= 1) {
+    if (guangdong || _live.length <= 1) {
       _finish();
     } else {
       _draw(_nextLive(seat));
@@ -629,6 +597,24 @@ class MahjongRound implements GameRound {
     _drawnTile = null;
     _actionVersion++;
   }
+}
+
+int _rollDealer(int seats, Random random) {
+  var contenders = List.generate(seats, (seat) => seat);
+  while (contenders.length > 1) {
+    var highest = 0;
+    final tied = <int>[];
+    for (final seat in contenders) {
+      final roll = 2 + random.nextInt(6) + random.nextInt(6);
+      if (roll > highest) {
+        highest = roll;
+        tied.clear();
+      }
+      if (roll == highest) tied.add(seat);
+    }
+    contenders = tied;
+  }
+  return contenders.single;
 }
 
 class _Claim {

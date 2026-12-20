@@ -324,13 +324,16 @@ void main() {
             v.mahjong!.stage,
             mode == GameMode.guangdong
                 ? MahjongStage.discard
-                : MahjongStage.exchange,
+                : MahjongStage.selectSuit,
           );
           expect(v.hand.length, isIn([13, 14]));
           expect(v.counts.reduce((a, b) => a + b), mode.seats * 13 + 1);
+          if (mode != GameMode.guangdong) {
+            expect(v.mahjong!.actions, {MahjongAction.selectSuit});
+          }
         } else {
           final count = switch (mode) {
-            GameMode.landlord => 17,
+            GameMode.landlord || GameMode.banzi => 17,
             GameMode.fastThree || GameMode.fastRanking => 16,
             GameMode.doubleRun || GameMode.guandan => 27,
             _ => 13,
@@ -348,6 +351,32 @@ void main() {
           unique.length,
           members.fold<int>(0, (s, c) => s + c.view.hand.length),
         );
+      }
+      if (mode == GameMode.banzi) {
+        expect(unique, {for (var card = 1; card < 52; card++) card});
+      }
+      if (mode.isMahjong && mode != GameMode.guangdong) {
+        final dealt = [for (final c in members) c.view.hand];
+        for (final c in members) {
+          c.mahjong(MahjongAction.selectSuit, TileSuit.bamboo.index);
+        }
+        await _wait(
+          'all players move from choosing a suit to the dealer turn',
+          () => members.every(
+            (c) => c.view.mahjong!.stage == MahjongStage.discard,
+          ),
+        );
+        expect([for (final c in members) c.view.hand], dealt);
+        for (final c in members) {
+          expect(
+            c.view.mahjong!.suits,
+            List.filled(mode.seats, TileSuit.bamboo),
+          );
+          expect(
+            c.view.mahjong!.actions.contains(MahjongAction.discard),
+            c.view.myTurn,
+          );
+        }
       }
     });
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lantool/game/mahjong_view.dart';
 import 'package:lantool/game/mode.dart';
@@ -80,17 +81,38 @@ void main() {
       );
       await tester.tap(find.text('打开目录'));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, '板子炮'));
+      await tester.pumpAndSettle();
+      expect(find.text('三人上中下游'), findsOneWidget);
+      expect(find.text('四人包牌与组队'), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.byTooltip('查看三人上中下游规则'));
+        await rootBundle.loadString('docs/game-rules/板子炮.md');
+      });
+      await tester.pumpAndSettle();
+      expect(find.text(GameMode.banzi.label), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is SelectableText &&
+              widget.data?.contains('发完 51 张，每人 17 张') == true,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, '麻将'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('四川麻将'));
       await tester.pumpAndSettle();
+      expect(find.text('首位自摸'), findsNothing);
       await tester.tap(find.text('血战到底'));
       await tester.pumpAndSettle();
       var send = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, '发送游戏邀请'),
       );
       expect(send.onPressed, isNull);
-      await tester.tap(find.text('首位自摸'));
+      await tester.tap(find.text('三人自摸血战'));
       await tester.pumpAndSettle();
       send = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, '发送游戏邀请'),
@@ -98,7 +120,7 @@ void main() {
       expect(send.onPressed, isNotNull);
       await tester.tap(find.text('发送游戏邀请'));
       await tester.pumpAndSettle();
-      expect(selected, (GameMode.mahjongFirst, 3));
+      expect(selected, (GameMode.mahjongThree, 3));
     },
   );
 

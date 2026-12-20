@@ -26,7 +26,6 @@ class TablePage extends StatefulWidget {
     required this.onPlay,
     required this.onReset,
     this.onMahjong,
-    this.onExchange,
     this.onAction,
     this.onChat,
     this.onCall,
@@ -45,7 +44,6 @@ class TablePage extends StatefulWidget {
   final ValueChanged<List<int>> onPlay;
   final VoidCallback onReset;
   final SendMahjongAction? onMahjong;
-  final ValueChanged<List<int>>? onExchange;
   final void Function(String, Map<String, dynamic>)? onAction;
   final VoidCallback? onChat;
   final VoidCallback? onCall;
@@ -64,7 +62,6 @@ class TablePage extends StatefulWidget {
 class _TablePageState extends State<TablePage> {
   final _cards = <int>{};
   int? _tile;
-  final _exchange = <int>{};
   int? _dealingVersion;
 
   bool get _hasDedicatedTable =>
@@ -95,7 +92,6 @@ class _TablePageState extends State<TablePage> {
         old.turnVersion != view.turnVersion) {
       _cards.clear();
       _tile = null;
-      _exchange.clear();
     }
   }
 
@@ -272,16 +268,14 @@ class _TablePageState extends State<TablePage> {
                           view: view,
                           compact: compact,
                           selected: _tile,
-                          exchanging: _exchange,
                           onTile:
                               _canAct &&
-                                  (_mahjong.actions.contains(
-                                        MahjongAction.discard,
-                                      ) ||
-                                      _mahjong.actions.contains(
-                                        MahjongAction.exchange,
-                                      ))
-                              ? _chooseTile
+                                  _mahjong.actions.contains(
+                                    MahjongAction.discard,
+                                  )
+                              ? (tile) => setState(() {
+                                  _tile = _tile == tile ? null : tile;
+                                })
                               : null,
                         )
                       : CardHand(
@@ -335,20 +329,6 @@ class _TablePageState extends State<TablePage> {
         ),
       ],
     );
-  }
-
-  void _chooseTile(int tile) {
-    setState(() {
-      if (_mahjong.stage != MahjongStage.exchange) {
-        _tile = _tile == tile ? null : tile;
-        return;
-      }
-      if (_exchange.remove(tile)) return;
-      if (_exchange.length < 3 &&
-          (_exchange.isEmpty || tileSuit(_exchange.first) == tileSuit(tile))) {
-        _exchange.add(tile);
-      }
-    });
   }
 
   Widget _climbingActions(bool canPlay) {
@@ -605,18 +585,6 @@ class _TablePageState extends State<TablePage> {
         widget.onMahjong?.call(action, value);
     bool can(MahjongAction action) => _canAct && actions.contains(action);
     return switch (_mahjong.stage) {
-      MahjongStage.exchange => _buttons([
-        FilledButton.tonal(
-          onPressed: can(MahjongAction.exchange) && _exchange.length == 3
-              ? () => widget.onExchange?.call(_exchange.toList())
-              : null,
-          child: Text(
-            actions.contains(MahjongAction.exchange)
-                ? '交换三张（${_exchange.length}/3）'
-                : '等待其他玩家换牌',
-          ),
-        ),
-      ]),
       MahjongStage.selectSuit => _buttons([
         for (final suit in TileSuit.values)
           FilledButton.tonal(
@@ -755,7 +723,7 @@ class _TablePageState extends State<TablePage> {
     GameMode.landlord => view.winner == view.landlord ? '地主获胜' : '农民获胜',
     GameMode.fastRanking => '上游 · ${view.seats[view.winner!]?.nickname}',
     GameMode.fastFour => '${view.winningTeam == 0 ? '甲队' : '乙队'}获胜',
-    GameMode.mahjongFirst || GameMode.guangdong =>
+    GameMode.guangdong =>
       view.winner == null ? '流局' : '${view.seats[view.winner!]?.nickname}获胜',
     GameMode.mahjongThree ||
     GameMode.mahjongFour => _mahjong.wins.isEmpty ? '流局' : '血战结算',

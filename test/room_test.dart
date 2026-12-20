@@ -42,6 +42,32 @@ void main() {
   });
 
   test(
+    'protocol v3 clients receive an upgrade notice before joining',
+    () async {
+      final server = await RoomServer.open('房主');
+      addTearDown(server.close);
+      final socket = await WebSocket.connect(
+        server.loopback.socketUri.toString(),
+      );
+      addTearDown(socket.close);
+      final reply = socket.first.timeout(const Duration(seconds: 5));
+      socket.add(
+        jsonEncode({
+          'type': 'hello',
+          'v': 3,
+          'roomId': server.roomId,
+          'nickname': '旧版玩家',
+        }),
+      );
+      expect(jsonDecode(await reply as String), {
+        'type': 'error',
+        'message': '房间版本不兼容，请使用相同版本的 LANtool。',
+        'fatal': true,
+      });
+    },
+  );
+
+  test(
     'three real clients play, reconnect, score, restart and close a room',
     () async {
       final server = await RoomServer.open('阿杰', mode: GameMode.landlord);
@@ -336,7 +362,9 @@ void main() {
           clients.expand((client) => client.view.hand).toSet(),
           hasLength(mode.seats * 13 + 1),
         );
-        expect(clients.first.view.mahjong!.drawnTile, isNull);
+        expect(clients.every((c) => c.view.mahjong!.drawnTile == null), isTrue);
+        final dealer = clients[host.view.turn!];
+        expect(dealer.view.hand, hasLength(14));
         for (final client in clients) {
           final suits = TileSuit.values.toList()
             ..sort(
@@ -363,32 +391,26 @@ void main() {
           ),
           isTrue,
         );
-        expect(
-          clients
-              .skip(1)
-              .every((client) => client.view.mahjong!.drawnTile == null),
-          isTrue,
+        for (final c in clients) {
+          expect(c.view.mahjong!.drawnTile != null, c == dealer);
+        }
+        final hand = dealer.view.hand;
+        final missing = dealer.view.mahjong!.suits[dealer.view.localSeat];
+        final legal = hand.firstWhere(
+          (tile) => tileSuit(tile) == missing,
+          orElse: () => hand.first,
         );
-        final missing = host.view.mahjong!.suits[0];
-        final wrong = host.view.hand.firstWhere(
-          (tile) => tileSuit(tile) != missing,
-        );
-        final legal =
-            host.view.hand
-                .where((tile) => tileSuit(tile) == missing)
-                .firstOrNull ??
-            wrong;
-        final before = host.view.turnVersion;
-        host.mahjong(MahjongAction.discard, legal);
-        await until(() => host.view.turnVersion > before);
-        expect(host.view.hand, isNot(contains(legal)));
+        final before = dealer.view.turnVersion;
+        dealer.mahjong(MahjongAction.discard, legal);
+        await until(() => clients.every((c) => c.view.turnVersion > before));
+        expect(dealer.view.hand, isNot(contains(legal)));
         final guest = clients.last;
-        final hand = guest.view.hand;
+        final guestHand = guest.view.hand;
         guest.setForeground(false);
         await until(() => host.view.paused);
         guest.setForeground(true);
         await until(() => guest.connected && !host.view.paused);
-        expect(guest.view.hand, hand);
+        expect(guest.view.hand, guestHand);
         expect(guest.view.mahjong!.claimTile, host.view.mahjong!.claimTile);
       },
     );

@@ -91,12 +91,6 @@ class RoomClient {
     'action': action.name,
     'value': ?value,
   });
-  void exchange(List<int> tiles) => _send('mahjong', {
-    'turnVersion': view.turnVersion,
-    'action': MahjongAction.exchange.name,
-    'tiles': tiles,
-  });
-
   Future<void> upload(
     Stream<List<int>> contents, {
     required String name,

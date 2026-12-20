@@ -240,10 +240,13 @@ class ClimbingRound implements CardRound, InteractiveRound {
         pile.any((i) => i < 0 || i >= size)) {
       throw ArgumentError.value(deck, 'deck');
     }
-    final perSeat = _double(mode) ? 27 : 13;
+    final dealt = mode == GameMode.banzi
+        ? pile.where((card) => card != 0).toList()
+        : pile;
+    final perSeat = dealt.length ~/ seats;
     _hands = [
       for (int s = 0; s < seats; s++)
-        pile.sublist(s * perSeat, (s + 1) * perSeat)..sort(),
+        dealt.sublist(s * perSeat, (s + 1) * perSeat)..sort(),
     ];
     _scores = List.filled(seats, 0);
     _captured = List.filled(seats, 0);
@@ -268,7 +271,7 @@ class ClimbingRound implements CardRound, InteractiveRound {
     if (mode == GameMode.banzi) {
       if (previous != null) _turn = previous._order.last;
       _dealer = _turn;
-      _contract = '三人上下游';
+      _contract = '三人上中下游';
       _heavenlyHand();
     }
     if (mode == GameMode.banziFour) {
@@ -401,7 +404,7 @@ class ClimbingRound implements CardRound, InteractiveRound {
     for (int i = 0; i < seats; i++) {
       final s = (_dealer! + i) % seats;
       final groups = groupCardsByRank(_hands[s]);
-      if (groups.length == 13 && win == null) {
+      if (_hands[s].length == 13 && groups.length == 13 && win == null) {
         win = s;
         unique = true;
       }
